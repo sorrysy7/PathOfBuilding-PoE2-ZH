@@ -1,0 +1,134 @@
+"""Install an approved local builder into a disposable Mac environment and run parity.
+
+Offline checks can use --app /path/PoB2-ZH.app --headless-src /path/upstream/src.
+Only use a trusted app built locally. No release candidate code is fetched from
+the upstream monitor, and the only build consumed is the synthetic Lua fixture.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+from zipfile import ZipFile
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+COMMIT = "3d6df1a6600976d50131baa5698e606f31e51db5"
+STUBS = {
+    "HeadlessWrapper.lua": "c23402983ee99e683108f3da7182a67837fd76bf3594ae5cb91906ce691e16ad",
+    "_SimpleGraphic.def.lua": "2466cf30b4ebd7633a499374aacba812dc8093c679c6158e47fa8e023e5957fe",
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def headless(folder, source):
+    folder.mkdir()
+    for name, expected in STUBS.items():
+        if source:
+            data = (source / name).read_bytes()
+        else:
+            url = f"https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{COMMIT}/src/{name}"
+            with urlopen(url, timeout=60) as response:
+                data = response.read(1024 * 1024)
+        require(hashlib.sha256(data).hexdigest() == expected, "上游测试辅助文件校验失败 " + name)
+        (folder / name).write_bytes(data)
+
+
+def install(tmp, env):
+    dist = ROOT / "dist"
+    installer = tmp / "PoB2-ZH-Builder"
+    checksums = []
+    for platform in ("macOS-arm64", "Windows-x64"):
+        prefix = "PoB2-ZH-" + platform
+        archive = dist / (prefix + ".zip")
+        checksums.append(hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name)
+        with ZipFile(archive) as z:
+            require(z.testzip() is None, "候选安装器 ZIP 已损坏")
+            exe = installer.name + (".exe" if platform == "Windows-x64" else "")
+            binary = z.read(prefix + "/" + exe)
+            require(binary == (dist / exe).read_bytes(), "候选包中的程序与构建产物不匹配")
+            if platform == "macOS-arm64":
+                installer.write_bytes(binary)
+                installer.chmod(0o700)
+    require((dist / "SHA256SUMS.txt").read_text().splitlines() == checksums, "安装器摘要不符")
+    subprocess.run([installer, "-batch"], check=True, env=env, cwd=tmp, timeout=2400)
+    return tmp / "PoB2-ZH.app"
+
+
+def stage(resources, tmp):
+    cfg = (ROOT / "compatibility.json").read_bytes()
+    require((resources/"compatibility.json").read_bytes() == cfg, "应用与工作区兼容清单不同")
+    table = json.loads(cfg)
+    layout = json.loads((resources / "layout.json").read_bytes())
+    engine, plugin = layout["Engine"], layout["Plugin"]
+    require(all(re.fullmatch(r"\d+\.\d+\.\d+", s) for s in (engine, plugin)), "版本号无效")
+    spec = table["versions"][table["stable"]]
+    require(engine == table["stable"] and spec["status"] == "stable" and plugin == spec["plugin"]
+            and layout["ABI"] == "pob2-sg-1", "未经批准的运行组合")
+    core = resources / "Core" / engine
+    addon = resources / "Plugins" / plugin
+    original, localized = tmp / "original", tmp / "localized"
+    for key, expected in spec["files"].items():
+        target = "OriginalLaunch.lua" if key == "Launch.lua" else key
+        require(layout["Files"].get(target) == expected, "受保护的原版文件摘要不符 " + key)
+    # Mirror internal/slots.sourceName without writing into the application.
+    for name, digest in layout["Files"].items():
+        require("\\" not in name and ":" not in name and not set(name.split("/")) & {"", ".", ".."},
+                "运行文件路径无效")
+        if name == "Launch.lua":
+            source = addon / "Bootstrap.lua"
+        elif name.startswith(("Adapter/", "ZhCN/")):
+            source = addon / name
+        else:
+            source = core / ("Launch.lua" if name == "OriginalLaunch.lua" else name)
+        require(not source.is_symlink() and source.resolve().is_relative_to(resources), "运行文件路径越界")
+        data = source.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == digest, "运行文件摘要不符 " + name)
+        dest = localized / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        if source.is_relative_to(core):
+            base = original / source.relative_to(core)
+            base.parent.mkdir(parents=True, exist_ok=True)
+            os.link(dest, base)
+    return engine
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用")
+    parser.add_argument("--headless-src", type=Path, help="读取指定上游 src 的固定测试文件")
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="pob2-candidate-") as root:
+        tmp = Path(root).resolve()
+        profile = tmp / "profile"
+        profile.mkdir()
+        env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(tmp), TMPDIR=str(tmp), LC_ALL="C")
+        headless(tmp/"stubs", args.headless_src)
+        app = args.app.resolve() if args.app else install(tmp, env)
+        native = app/"Contents/MacOS"
+        version = stage(app/"Contents/Resources", tmp)
+        runner = tmp / "parity"
+        subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
+                        "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
+                        "-o", runner], check=True, cwd=tmp, env=env)
+        env.update(PARITY_XML=":sample:", TESTDIR=str(profile), POB2_PROFILE=str(profile),
+                   POB2_HEADLESS_SRC=str(tmp/"stubs"), POB2_NATIVE_PATH=str(native/"?.dylib"))
+        for mode in ("original", "localized"):
+            result = subprocess.run([runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
+                                    env=dict(env, PARITY_MODE=mode), text=True, stdout=subprocess.PIPE,
+                                    timeout=240)
+            require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
+            print(result.stdout.strip().splitlines()[-1])
+
+
+if __name__ == "__main__":
+    main()

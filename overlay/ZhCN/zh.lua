@@ -3,8 +3,11 @@
 local render = LoadModule("ZhCN/Render")
 local pack = LoadModule("ZhCN/Dict")
 local dict, templates = pack.dict, pack.templates
+local rules = LoadModule("ZhCN/Rules")
+for k,v in pairs(rules.words) do dict[k]=v end
 local nativeDraw, nativeWidth, nativeCursor = DrawString, DrawStringWidth, DrawStringCursorIndex
-local zh = { active = true }
+local zh = { active = true, generation = 0 }
+local hot, hotFolded = {}, {}
 local nonASCII = "[\128-\255]"
 local function hasZH(s) return type(s)=="string" and s:find(nonASCII) end
 local folded = {}
@@ -13,7 +16,12 @@ for k,v in pairs(dict) do
     if folded[lower] == nil then folded[lower] = v
     elseif folded[lower] ~= v then folded[lower] = false end
 end
-local function look(s) return dict[s] or folded[s:lower()] or nil end
+local function look(s)
+    local value=hot[s] or dict[s] or hotFolded[s:lower()] or folded[s:lower()]
+    if value then return value end
+    local base,rank=s:match("^(.-) ([IVX]+)$")
+    if base and (hot[base] or dict[base]) then return (hot[base] or dict[base]).." "..rank end
+end
 local function atom(s)
     if s:find("^%s") or s:find("%s$") then s=s:match("^%s*(.-)%s*$") end
     return look(s)
@@ -56,6 +64,8 @@ local function stat(s)
 end
 local function phrase(s)
     if s=="" or not s:find("%a") then return s end
+    local generated=rules.dynamic(s,atom)
+    if generated then return generated end
     local a,b=s:match("^You have (%d+) Weapon set (%d+) passives available$")
     if a then return "武器组 "..b.." 还有 "..a.." 点可用天赋" end
     a,b=s:match("^You have too many gem groups allocated%. Max allowed is (%d+)%. You have (%d+) non%-item/non%-granted gem groups allocated%.$")
@@ -102,6 +112,11 @@ end
 local function segment(s)
     if not s:find("%a") then return s end
     local l,v,r=s:match("^(%s*)(.-)(%s*)$")
+    if hot[v] then return l..hot[v]..r end
+    if v:find(":",1,true) then
+        local tagged=rules.dynamic(v,atom)
+        if tagged then return l..tagged..r end
+    end
     if v:find(":",1,true) and not v:find("://",1,true) then
         local e=look(v)
         if e then return l..e..r end
@@ -122,15 +137,16 @@ local function line(s)
     -- sentence first, retaining the foreground and final color state.
     local stripped=s:gsub("%^x%x%x%x%x%x%x",""):gsub("%^%d","")
     local clean=stripped:match("^%s*(.-)%s*$")
-    if #clean>0 and not clean:find("%%") and not clean:find("%d") and s:match(".+%^") then
+    if #clean>0 and s:match(".+%^") then
         local key=clean:gsub(":$","")
-        local translated=look(key)
+        local translated=look(clean) or look(key) or rules.numeric(clean)
         if translated then
             local prefix=s:match("^%^x%x%x%x%x%x%x") or s:match("^%^%d") or ""
             local last=""
             for esc in s:gmatch("%^x%x%x%x%x%x%x") do last=esc end
             if s:match("%^%d[^%^]*$") then last=s:match("(%^%d)[^%^]*$") end
-            return prefix..translated..last..(clean:sub(-1)==":" and ":" or "")
+            local suffix=clean:sub(-1)==":" and not translated:match(":$") and not translated:match("：$") and ":" or ""
+            return prefix..translated..last..suffix
         end
     end
     local out,pos={},1
@@ -146,15 +162,51 @@ local function line(s)
     return table.concat(out)
 end
 local count,cache=0,{}
+local bound=false
+local function applyWords(words)
+    -- A patch replaces only the previous overrides. Never mutate the base
+    -- vocabulary or re-install the global draw hooks.
+    hot, hotFolded = words, {}
+    for k,v in pairs(hot) do
+        local key=k:lower()
+        if hotFolded[key]==nil then hotFolded[key]=v
+        elseif hotFolded[key]~=v then hotFolded[key]=false end
+    end
+    cache,count={},0
+    zh.generation=zh.generation+1
+    if main and main.zhOriginalTitle then main:SetWindowTitleSubtext(main.zhOriginalTitle) end
+end
+local function translatedBlock(s)
+    local prefix=s:match("^%^x%x%x%x%x%x%x") or s:match("^%^%d") or ""
+    local plain=s:gsub("%^x%x%x%x%x%x%x",""):gsub("%^%d",""):match("^%s*(.-)%s*$")
+    local override=hot[(plain:gsub("%s+", " "))]
+    if override then return prefix..override end
+    if dict[s] then return dict[s] end
+    local full=dict[plain] or dict[(plain:gsub("%s+", " "))] or dict[(plain:gsub("[ 	]+"," "))]
+    if full then return prefix..full end
+    return (s:gsub("[^\n]+",line))
+end
 function zh.translate(s)
     if type(s)~="string" or #s==0 or #s>2048 then return s end
+    if not bound and rules.bindDescriptions(dict) then bound=true cache={} count=0 end
     if cache[s] then return cache[s] end
     if not s:find("%a") or s:find("https?://") then return s end
     local r
-    if s:find("\n",1,true) then r=dict[s] or s:gsub("[^\n]+",line) else r=line(s) end
+    if s:find("\n",1,true) then r=translatedBlock(s) else r=line(s) end
+    if r~=s and hasZH(r) then
+        r=r:gsub("%[[^%[%]|]+|([^%[%]|]+)%]","%1"):gsub("公尺","米")
+    end
     if count>=12500 then cache={} count=0 end
     count=count+1 cache[s]=r
     return r
+end
+function zh.wrapped(s,height,width)
+    if zh.active then
+        local translated=zh.translate(s)
+        if hasZH(translated) then
+            return rules.wrap(translated,height,width,zh.originalWidth)
+        end
+    end
 end
 function zh.search(s,needle)
     if hasZH(needle) then return zh.translate(s):lower() end
@@ -175,6 +227,11 @@ function zh.originalWidth(h,font,text,...)
     return nativeWidth(h,font,text,...)
 end
 function DrawString(x,y,align,h,font,text,...)
+    -- The native name field starts at x=94, independently of label width.
+    if zh.active and type(text)=="string" and text:sub(1,16)=="Current build:  " and align=="LEFT" then
+        zh.originalDraw(x,y,align,h,font,"当前流派：")
+        return zh.originalDraw(x+94,y,align,h,font,text:sub(17),...)
+    end
     if zh.active then text=zh.translate(text) end
     return zh.originalDraw(x,y,align,h,font,text,...)
 end
@@ -200,9 +257,11 @@ function zh.init(path)
         local f=io.open(zh.path,"r")
         if f then zh.active=f:read("*l")~="en" f:close() end
     end
+    zh.updates=LoadModule("ZhCN/WordUpdate").new(path,render.hasGlyph,applyWords)
 end
 function zh.switch()
     zh.active=not zh.active
+    if main and main.zhOriginalTitle then main:SetWindowTitleSubtext(main.zhOriginalTitle) end
     if zh.path then
         local f=io.open(zh.path,"w")
         if f then f:write(zh.active and "zh-CN" or "en") f:close() end

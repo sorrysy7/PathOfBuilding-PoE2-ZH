@@ -1,0 +1,159 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
+)
+
+func testStore(t *testing.T) string {
+	root := t.TempDir()
+	t.Cleanup(func() {
+		_ = filepath.Walk(root, func(path string, info os.FileInfo, e error) error {
+			if e == nil {
+				return os.Chmod(path, 0700)
+			}
+			return e
+		})
+	})
+	return root
+}
+func writeTest(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+func release(t *testing.T, store, engine, plugin string) player {
+	t.Helper()
+	d := t.TempDir()
+	root := filepath.Join(d, "Core", engine)
+	for _, k := range []string{"Launch.lua", "Modules/Main.lua", "manifest.xml", "Data/Gems.lua"} {
+		writeTest(t, filepath.Join(root, k), k+engine)
+	}
+	for _, k := range []string{"Adapter/Main.lua", "Adapter/Classes.lua", "Bootstrap.lua", "ZhCN/Dict.lua", "ZhCN/zh.lua"} {
+		writeTest(t, filepath.Join(d, "Plugins", plugin, k), k+plugin)
+	}
+	spec := slots.Spec{Plugin: plugin, Status: "stable", Channel: engine + "-zh.3", SHA256: slots.Digest([]byte(engine)), Files: map[string]string{}}
+	for _, k := range []string{"Launch.lua", "Modules/Main.lua"} {
+		spec.Files[k] = slots.Digest([]byte(k + engine))
+	}
+	cfg, _ := json.Marshal(slots.Table{Schema: 1, Stable: engine, Versions: map[string]slots.Spec{engine: spec}})
+	contract = slots.Digest(cfg)
+	writeTest(t, filepath.Join(d, "compatibility.json"), string(cfg))
+	if e := slots.Build(d, engine, spec); e != nil {
+		t.Fatal(e)
+	}
+	return player{root: store, source: d, bin: d}
+}
+func TestSlotsIsolateAndRejectChangedFiles(t *testing.T) {
+	p := release(t, testStore(t), "0.26.0", "1.0.0")
+	l, id, e := p.installed()
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := p.choose(l, id)
+	_, profile, e := p.prepare(s, l, id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	orig := filepath.Join(p.source, "Core", l.Engine, "Launch.lua")
+	copy := filepath.Join(slots.Dir(p.root, id), "OriginalLaunch.lua")
+	writeTest(t, copy, "bad data")
+	if _, e := slots.Verify(p.root, id); e == nil {
+		t.Fatal("damaged runtime accepted")
+	}
+	if b, _ := os.ReadFile(orig); string(b) != "Launch.lua0.26.0" {
+		t.Fatal("original changed")
+	}
+	if _, _, e := p.prepare(s, l, id); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := slots.Verify(p.root, id); e != nil {
+		t.Fatal(e)
+	}
+	if e := p.promote(s, id); e != nil {
+		t.Fatal(e)
+	}
+	writeTest(t, filepath.Join(profile, "Builds", "x.xml"), "old")
+	if _, e := p.action("backup"); e != nil {
+		t.Fatal(e)
+	}
+	writeTest(t, filepath.Join(profile, "Builds", "x.xml"), "new")
+	if _, e := p.action("restore"); e != nil {
+		t.Fatal(e)
+	}
+	if p.state.Active != s || p.state.Next.Profile == s.Profile {
+		t.Fatal("changed current profile")
+	}
+	if b, _ := os.ReadFile(filepath.Join(p.root, "Profiles", p.state.Next.Profile, "Builds", "x.xml")); string(b) != "old" {
+		t.Fatal("restore failed")
+	}
+	if b, _ := os.ReadFile(filepath.Join(profile, "Builds", "x.xml")); string(b) != "new" {
+		t.Fatal("original build lost")
+	}
+	if _, e := p.action("rollback"); e == nil {
+		t.Fatal("overwrote pending selection")
+	}
+}
+func TestUpgradeFailureThenRollback(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses a local test stub for Mac Engine")
+	}
+	root := testStore(t)
+	// This stand-in only writes a readiness marker. Version 2 fails before
+	// the main window has initialized. No game, network or shell input.
+	engineStub := "#!/bin/sh\nif [ \"$POB2_PLUGIN\" = 2.0.0 ]; then exit 17; fi\nprintf ready > \"$POB2_SESSION/ready\"\n"
+	boot := func(p *player) {
+		writeTest(t, filepath.Join(p.bin, "Engine"), engineStub)
+		if e := p.run(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	a := release(t, root, "0.26.0", "1.0.0")
+	boot(&a)
+	old := a.state.Active
+	writeTest(t, filepath.Join(root, "Profiles", old.Profile, "Builds", "one.xml"), "baseline")
+	b := release(t, root, "0.27.0", "2.0.0")
+	boot(&b)
+	if b.state.Active != old {
+		t.Fatal("failed version was promoted")
+	}
+	c := release(t, root, "0.27.0", "2.0.1")
+	writeTest(t, filepath.Join(c.source, "Core", "0.27.0", "Modules", "Main.lua"), "mismatch")
+	boot(&c)
+	if c.state.Active != old {
+		t.Fatal("tampered candidate was promoted")
+	}
+	d := release(t, root, "0.27.0", "2.0.2")
+	boot(&d)
+	next := d.state.Active
+	if d.state.Previous != old || next.Slot == old.Slot {
+		t.Fatal("candidate did not promote")
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "Profiles", next.Profile, "Builds", "one.xml")); string(b) != "baseline" {
+		t.Fatal("build not copied")
+	}
+	writeTest(t, filepath.Join(root, "Profiles", next.Profile, "Builds", "one.xml"), "changed")
+	if msg, e := d.action("rollback"); msg != "rolling-back" || e != nil {
+		t.Fatal(msg, e)
+	}
+	boot(&d)
+	if d.state.Active != old || d.state.Previous != next || d.state.Next.Slot != "" {
+		t.Fatal("rollback failed")
+	}
+	boot(&d)
+	if d.state.Active != old {
+		t.Fatal("rollback did not persist")
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "Profiles", old.Profile, "Builds", "one.xml")); string(b) != "baseline" {
+		t.Fatal("saved build changed")
+	}
+}

@@ -37,7 +37,7 @@ def build(os_name, arch, platform):
         if mac:
             add(archive, prefix+'Install.command',
                 b'#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec ./PoB2-ZH-Builder "$@"\n', 0o755)
-        for key in ('README.md','BUILDING.md','NOTICE.txt','LICENSE','overlay/ZhCN/OFL.txt','overlay/ZhCN/Font.txt',
+        for key in ('README.md','BUILDING.md','compatibility.json','hotfix/README.md','NOTICE.txt','LICENSE','overlay/ZhCN/OFL.txt','overlay/ZhCN/Font.txt',
                     'licenses/Apache-2.0.txt','licenses/Go.txt','licenses/MPL-2.0.txt',
                     'licenses/PathOfBuilding-Mac.txt','licenses/PathOfBuilding-PoE2.md',
                     'licenses/SimpleGraphic.txt','licenses/THIRD-PARTY.txt','licenses/Translations.md'):
@@ -53,6 +53,10 @@ def main():
     OUT.mkdir(exist_ok=True)
     run('/usr/bin/clang++', '-std=c++17', '-O2', '-mmacosx-version-min=11.0',
         '-arch', 'arm64', '-Wl,-rpath,@executable_path', 'mac/start.cpp', '-o', 'mac/launcher')
+    for os_name, arch, platform in TARGETS:
+        flags = "-s -w -X main.contract=" + sha256((ROOT / "compatibility.json").read_bytes()).hexdigest() + (" -H=windowsgui" if os_name == "windows" else "")
+        run("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags,
+            "-o", "generated/player-"+os_name, "./cmd/player", GOOS=os_name, GOARCH=arch)
     run('go', 'test', '-count=1', './...')
     sums = ''.join(build(*target) for target in TARGETS)
     (OUT / 'SHA256SUMS.txt').write_bytes(sums.encode('ascii'))

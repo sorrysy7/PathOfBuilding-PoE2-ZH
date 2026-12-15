@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "stable": "0.26.0",
+  "versions": {
+    "0.26.0": {
+      "plugin": "1.0.0",
+      "status": "stable",
+      "channel": "0.26.0-zh.3",
+      "sha256": "4dfb354faa4be433d7de7b48478b406c591117d24daab57d10a6db9d0ff96358",
+      "files": {
+        "Classes/ButtonControl.lua": "037f613c807e9130481baa2b7c12ce1df920db0c07dab66ebb1a2451d7565768",
+        "Classes/EditControl.lua": "5863639af0aa45993aa45fc433cf70766d62b10b40b3b85562744e3402f33e86",
+        "Classes/GemSelectControl.lua": "e9a8c008d4957b4f2edc7ada4f6afcd5e7db1bd2f8cc2a3699bf1536b5376e5a",
+        "Classes/ImportTab.lua": "996b51bb1ab837c4ca55cd00b271a522b076073ddf52ff503a2ff04b44d4acfb",
+        "Classes/ItemDBControl.lua": "be1651db8dd75b54d6069285a34c8090d7fd33d6c61215357c92abdb99511382",
+        "Classes/PartyTab.lua": "64cd48f4f7e85c55e91558fb31cff4b6d95881499f7f6b00365f50d64e25bc0d",
+        "Classes/PassiveTreeView.lua": "9fdbec7561f560345a2ba5532f087139a881bda52c42861f9169424fda04650a",
+        "Classes/PoEAPI.lua": "10a0df2406b2441bf721227bf4161aa4213f3a2cfc4df5d1dc6f87b29a3152f2",
+        "Classes/Tooltip.lua": "f7450a590dc424aaa3910e6f2432c9eb0229a0b0deb1e7d8d35147954dbce7da",
+        "Classes/TradeQuery.lua": "78ce920f3f7c22713f76bca967005d9ad301b29cf31434d3be6846c99101e186",
+        "Classes/TradeQueryGenerator.lua": "59504145e6efd94b6baf975e45cf16a96caed3f9283249bb882c961ec62ee273",
+        "Classes/TradeQueryRequests.lua": "2f84787367e3d8e9e165260d0060b12b1eea8cef1a375e48d15d7ba140d97b35",
+        "Launch.lua": "d0ed5877d66682fd6734b7f58d71f9beb3887c62771263d591fb421d4106ab57",
+        "Modules/Main.lua": "1d1cd5dcb767bd2fef78dfdb908183a787ec80a98fe732b344fccf2ecfc514af"
+      },
+      "reuse": {
+        "windows": "c232cb95ecdeeb421985f5b5b211b17f0c93a1c2eea6b7587dd998094abe19dd",
+        "darwin": "75d9550c39e2bb2cd2b5ac9384eb4877be79974bacf110be08dfe1058b639ce1",
+        "fonts": "a3e3b991992f5aa1abba0c58841ab401b1ec59182439c429692622102fee8c9a",
+        "dictionary": "37e7e8fabb434cf7df07e9efbfcb03e34427ee0987a1f2a3e3df353c03f419a1"
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+name: 汉化词条热更新
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - hotfix/0.26.0-zh.3.json
+      - tools/zh_words.py
+      - tools/test_zh_words.py
+      - overlay/ZhCN/Glyphs.lua
+      - .github/workflows/zh-words.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - hotfix/0.26.0-zh.3.json
+      - tools/zh_words.py
+      - tools/test_zh_words.py
+      - overlay/ZhCN/Glyphs.lua
+      - .github/workflows/zh-words.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: 检查格式和修订号
+        shell: bash
+        run: |
+          set -eo pipefail
+          : "${RUNNER_TEMP:?}" "${GITHUB_EVENT_NAME:?}"
+          python3 -B tools/test_zh_words.py
+          previous=()
+          source=hotfix/0.26.0-zh.3.json
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git cat-file -e "HEAD^:$source"; then
+            git show "HEAD^:$source" > "$RUNNER_TEMP/base.json"
+            python3 -B tools/zh_words.py --source "$RUNNER_TEMP/base.json" --output "$RUNNER_TEMP/base.txt"
+            previous=(--previous "$RUNNER_TEMP/base.txt")
+          fi
+          python3 -B tools/zh_words.py "${previous[@]}"
+
+  publish:
+    needs: validate
+    if: >-
+      github.repository == 'sorrysy7/PathOfBuilding-PoE2-ZH' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-zh-updates
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 仅将经校验的词条快照写入 zh-updates 分支
+        shell: bash
+        run: |
+          set -eo pipefail
+          : "${RUNNER_TEMP:?}" "${GITHUB_SHA:?}"
+          file=0.26.0-zh.3.txt
+          ref=refs/heads/zh-updates
+          # A rerun may have been queued after a newer change to the input.
+          git fetch --depth=1 --no-tags origin refs/heads/main
+          git diff --exit-code HEAD FETCH_HEAD -- hotfix/0.26.0-zh.3.json tools/zh_words.py \
+            tools/test_zh_words.py overlay/ZhCN/Glyphs.lua .github/workflows/zh-words.yml
+
+          # An independent index keeps all application code out of the data branch.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/zh-updates.index"
+          parents=()
+          previous=()
+          remote=$(git ls-remote --heads origin "$ref")
+          if [[ -n "$remote" ]]; then
+            git fetch --depth=1 --no-tags origin "$ref"
+            parent=$(git rev-parse FETCH_HEAD)
+            parents=(-p "$parent")
+            git read-tree "$parent"
+            if git cat-file -e "$parent:$file"; then
+              git show "$parent:$file" > "$RUNNER_TEMP/previous.txt"
+              previous=(--previous "$RUNNER_TEMP/previous.txt")
+            fi
+          fi
+          python3 -B tools/zh_words.py "${previous[@]}" --output "$RUNNER_TEMP/$file"
+          if [[ -f "$RUNNER_TEMP/previous.txt" ]] && cmp -s "$RUNNER_TEMP/$file" "$RUNNER_TEMP/previous.txt"; then
+            echo "已发布相同内容，跳过本次提交"
+            exit 0
+          fi
+          blob=$(git hash-object -w "$RUNNER_TEMP/$file")
+          git update-index --add --cacheinfo "100644,$blob,$file"
+          tree=$(git write-tree)
+          commit=$(git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" "${parents[@]}" -m "Publish $file from $GITHUB_SHA")
+          git push origin "$commit:$ref"

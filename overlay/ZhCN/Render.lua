@@ -150,4 +150,8 @@ function render.cursor(h, font, text, cursorX, cursorY, ...)
     return row.stop
 end
 
+function render.hasGlyph(char)
+    return slots[char] ~= nil
+end
+
 return render

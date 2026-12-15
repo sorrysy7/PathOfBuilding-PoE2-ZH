@@ -1,0 +1,246 @@
+-- Adapters for the 0.26.0 UI. All edits operate on the local module string.
+-- Callers verify the original file hashes before loading these adapters.
+-- Match literals only. If the expected context changes, fail before evaluation.
+local adapters = {}
+
+local function adapt(name, configure)
+    local module = "Classes/" .. name
+    adapters[module] = function(source)
+        local function mismatch(anchor)
+            error(module .. ": incompatible adapter at " .. anchor:sub(1, 90), 0)
+        end
+        local function unique(anchor)
+            local pos = source:find(anchor, 1, true)
+            if not pos or source:find(anchor, pos + 1, true) then mismatch(anchor) end
+            return pos
+        end
+        local function replace(anchor, text, expected)
+            local parts, cursor = {}, 1
+            for i = 1, expected or 1 do
+                local first, last = source:find(anchor, cursor, true)
+                if not first then mismatch(anchor) end
+                parts[i] = source:sub(cursor, first - 1) .. text
+                cursor = last + 1
+            end
+            if source:find(anchor, cursor, true) then mismatch(anchor) end
+            source = table.concat(parts) .. source:sub(cursor)
+        end
+        -- Keep the second anchor unless it is part of the disabled handler.
+        local function span(first, stop, text, includeStop)
+            local start, finish = unique(first), unique(stop)
+            if finish <= start then mismatch(stop) end
+            if includeStop then finish = finish + #stop end
+            source = source:sub(1, start - 1) .. (text or "") .. source:sub(finish)
+        end
+        configure(replace, span)
+        return source
+    end
+end
+
+adapt("ButtonControl", function(replace)
+    replace('DrawString(x + width / 2, y + 2 - overSize, "CENTER_X", height - 4 + overSize * 2, "VAR", label)',
+            'ZhCN.button(x + width / 2, y + 2 - overSize, height - 4 + overSize * 2, width - 3, label)')
+end)
+
+adapt("EditControl", function(replace)
+    -- User input, selections and cursor offsets are measured as typed.
+    -- Inactive gem names, hints and prompts still use the translation layer.
+    replace('DrawStringWidth(textHeight, self.font, self.buf) + 2, width - 18',
+            'ZhCN.originalWidth(textHeight, self.font, self.buf) + 2, width - 18')
+    replace('local caretX = DrawStringWidth(', 'local caretX = ZhCN.originalWidth(', 2)
+    local inactive = '(-self.controls.scrollBarH.offset, -self.controls.scrollBarV.offset, "LEFT", textHeight, self.font, '
+    replace('DrawString' .. inactive .. 'string.rep', 'ZhCN.originalDraw' .. inactive .. 'string.rep')
+    replace('DrawString' .. inactive .. 'self.buf)', '(self.gems and DrawString or ZhCN.originalDraw)' .. inactive .. 'self.buf)')
+    local prefix = '(textX, textY, "LEFT", textHeight, self.font, '
+    for _, pair in ipairs({{"line)", 1}, {"pre)", 3}, {"sel)", 2}, {"post)", 2},
+                          {"self.textCol .. string.rep", 2}, {"self.selCol .. string.rep", 1}, {"string.rep", 1}}) do
+        replace('DrawString' .. prefix .. pair[1], 'ZhCN.originalDraw' .. prefix .. pair[1], pair[2])
+    end
+    replace('DrawString(textX + selWidth, textY, "LEFT", textHeight, self.font, ',
+            'ZhCN.originalDraw(textX + selWidth, textY, "LEFT", textHeight, self.font, ', 2)
+    for _, pair in ipairs({{"pre", 3}, {"sel", 2}, {"post", 1}}) do
+        local args = '(textHeight, self.font, ' .. pair[1] .. ')'
+        replace('DrawStringWidth' .. args, 'ZhCN.originalWidth' .. args, pair[2])
+    end
+    replace('if caretChar:match("%w") then', [[if caretChar:byte() and caretChar:byte() >= 128 then
+                    self.sel = self.caret
+                    self.caret = utf8.next(self.buf,self.caret,1) or #self.buf+1
+                elseif caretChar:match("%w") then]])
+    replace([[text = text:gsub("[\128-\255]","?")]], "-- Keep UTF-8 for the control's own input filter.")
+    local back = 'self.buf = self.buf:sub(1, self.caret - 1 - len) .. self.buf:sub(self.caret)'
+    local forward = 'self.buf = self.buf:sub(1, self.caret - 1) .. self.buf:sub(self.caret + len)'
+    replace(back, [[while self.caret-len > 1 and self.buf:byte(self.caret-len)>=128 and self.buf:byte(self.caret-len)<192 do len=len+1 end
+            ]] .. back)
+    replace(forward, [[while self.caret+len <= #self.buf and self.buf:byte(self.caret+len)>=128 and self.buf:byte(self.caret+len)<192 do len=len+1 end
+            ]] .. forward)
+end)
+
+adapt("GemSelectControl", function(replace)
+    replace([["^ %a':-"]], [["^ %a%d':\128-\255-"]])
+    local build = "function GemSelectClass:BuildList(buf)"
+    replace(build, build .. "\n\tself.zhGeneration = ZhCN.generation")
+    replace('((" "..gemData.name:lower()):match(pattern))', 'ZhCN.gemMatch(gemData.name, pattern)')
+    local matches = 'ZhCN.matchesGem(self.gems[gemId].name,self.buf)'
+    replace('self.gems[gemId].name:lower() == self.buf:lower()', matches)
+    replace('self.buf:lower() == self.gems[gemId].name:lower()', matches)
+    local draw = "function GemSelectClass:Draw(viewPort, noTooltip)\n\tlocal enabled = self:IsEnabled()"
+    replace(draw, draw .. "\n" .. [=[
+	if self.dropped and self.zhGeneration ~= ZhCN.generation then
+		self:BuildList(self.searchStr or "")
+		self:SyncSelection()
+	end]=])
+end)
+
+adapt("PassiveTreeView", function(replace)
+    replace('if self.searchStrCached ~= self.searchStr then',
+            'if self.searchStrCached ~= self.searchStr or self.zhGeneration ~= ZhCN.generation then\n\t\tself.zhGeneration = ZhCN.generation')
+    for _, field in ipairs({"node.dn", "line", "node.type", "node.unlockConstraint.ascendancy"}) do
+        replace("PCall(search, " .. field .. ":lower(), needMatches)",
+                "PCall(search, ZhCN.search(" .. field .. ", self.searchStr), needMatches)")
+    end
+end)
+
+adapt("ItemDBControl", function(replace)
+    for _, field in ipairs({"item.name", "line.line", "mod.name"}) do
+        replace("PCall(string.matchOrPattern, " .. field .. ":lower(), searchStr)",
+                "PCall(string.matchOrPattern, ZhCN.search(" .. field .. ", searchStr), searchStr)",
+                field == "line.line" and 4 or 1)
+    end
+    replace('if self.itemsTab.build.outputRevision ~= self.listOutputRevision then',
+            'if self.itemsTab.build.outputRevision ~= self.listOutputRevision or self.zhGeneration ~= ZhCN.generation then\n\t\tself.zhGeneration = ZhCN.generation')
+end)
+
+adapt("Tooltip", function(replace)
+    replace("local doUpdate = false", [[local doUpdate = self.showChinese ~= ZhCN.active or self.zhGeneration ~= ZhCN.generation
+	self.zhGeneration = ZhCN.generation
+	self.showChinese = ZhCN.active]])
+    local addLine = "function TooltipClass:AddLine(size, text, font, background, modLine)"
+    replace(addLine, addLine .. "\n" .. [[    if ZhCN.active and type(text) == "string" and text:find("\n", 1, true) then
+        text = ZhCN.translate(text)
+    end]])
+end)
+
+adapt("PartyTab", function(replace)
+    -- Avoid a tab-only line in the wrapped tooltip text.
+    replace("\n\t\n\tAll of these effects can be found", "\n\n\tAll of these effects can be found")
+    replace("if width ~= self.controls.notesDesc.lastWidth then",
+            [[if width ~= self.controls.notesDesc.lastWidth or self.controls.notesDesc.zh ~= ZhCN.active or self.controls.notesDesc.zhGeneration ~= ZhCN.generation then
+            self.controls.notesDesc.zhGeneration = ZhCN.generation
+            self.controls.notesDesc.zh = ZhCN.active]])
+end)
+
+-- The localized edition has no account client. Replace the module before it
+-- executes, and remove online account and trade dispatch from the UI.
+adapters["Classes/PoEAPI"] = [[
+local PoEAPIClass = newClass("PoEAPI")
+function PoEAPIClass:PoEAPI()
+	self.ERROR_NO_AUTH = "Sign-in disabled"
+	return self
+end
+function PoEAPIClass:ValidateAuth(callback)
+	callback(false, false)
+end
+function PoEAPIClass:FetchAuthToken(callback)
+	callback(nil, self.ERROR_NO_AUTH, false)
+end
+function PoEAPIClass:DownloadCharacterList(realm, callback)
+	callback(nil, self.ERROR_NO_AUTH, false)
+end
+function PoEAPIClass:DownloadCharacter(realm, name, callback)
+	callback(nil, self.ERROR_NO_AUTH, false)
+end
+]]
+
+adapt("ImportTab", function(replace, span)
+    replace(':PoEAPI(main.lastToken, main.lastRefreshToken, main.tokenExpiry)', ':PoEAPI()')
+    span('return "^7Character import status:', 'self.controls.characterImportAnchor = new(',
+        [[return "^7" .. (ZhCN.active and "请在下方粘贴构筑码或链接来导入流派。" or "Paste a build code or link below to import a build.")
+	end)
+
+	]])
+    span('-- Stage: Authenticate', 'self.controls.authenticateButton.shown = function()', [[self.controls.authenticateButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 200, 16 }, function()
+		return ZhCN.active and "本版未启用账号登录" or "Account sign-in disabled"
+	end)
+	self.controls.authenticateButton.enabled = false
+	]])
+    span('function ImportTabClass:RefreshAuthStatus()', 'function ImportTabClass:Load(xml, fileName)', [[function ImportTabClass:RefreshAuthStatus()
+	self.charImportMode = "AUTHENTICATION"
+	self.charImportStatus = colorCodes.WARNING .. (ZhCN.active and "本版未启用账号登录" or "Sign-in disabled")
+end
+
+]])
+    replace('function(body, errMsg, updateSettings)', 'function(body, errMsg)', 2)
+    replace('\t\tif updateSettings then\n\t\t\tself:SaveApiSettings()\n\t\tend\n', '', 2)
+    for tabs=3,4 do
+        replace('self.charImportMode = "AUTHENTICATION"\n' .. string.rep('\t',tabs)
+            .. 'self.charImportStatus = colorCodes.WARNING.."Not authenticated"', 'self:RefreshAuthStatus()')
+    end
+    replace('self.charImportStatus = colorCodes.WARNING.."Not authenticated"', 'self:RefreshAuthStatus()')
+end)
+
+adapt("TradeQuery", function(_, span)
+    span('function TradeQueryClass:FormatOAuthLoginStatus(', '---@param itemsTab ItemsTab')
+    span('if not main.api then', '-- set\n\tself.hostName')
+    span('-- Method to pull down and interpret available leagues', '--- @param currencyId string', [[function TradeQueryClass:PullLeagueList()
+    self.itemsTab.leagueDropList = { "Standard", "Hardcore" }
+    self.controls.league:SetList(self.itemsTab.leagueDropList)
+    self.controls.league.selIndex = 1
+    self.pbLeague = "Standard"
+end
+
+]])
+    span('local generalCurrencies = {', 'local function initStatSortSelectionList(list)', [[function TradeQueryClass:PullCXData()
+end
+
+]])
+    span('self.loginStatus = function()', '-- Buyout selection', [[self.controls.poesessidButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.setSelect, "TOPLEFT" }, { 0, row_height + row_vertical_padding, 188, row_height }, function()
+		return ZhCN.active and "本版未启用账号登录" or "Account sign-in disabled"
+	end)
+	self.controls.poesessidButton.enabled = false
+	self.controls.poesessidButton.tooltipText = function()
+		return ZhCN.active and "可生成交易网站的搜索链接，请在浏览器中查看。" or "Generate a trade search link and open it in your browser."
+	end
+
+	]])
+    span('self.controls.authenticateButton = new(', 'self.controls.sectionAnchor = new(')
+    span('local function getSelectedSlot()', 'local nameColor = slotTbl.unique')
+    span('if main.api.authToken == nil then', 'self.tradeQueryGenerator:RequestQuery(activeSlot,', [[local url = self.tradeQueryRequests:buildUrl(self.hostName .. "trade2/search", self.pbRealm, self.pbLeague)
+			url = url .. "/" .. tradeHelpers.B64GzipEncode(dkjson.encode(query))
+			controls["uri"..context.row_idx]:SetText(url, true)
+		end
+		]])
+    span('controls["bestButton"..row_idx].tooltipText =', 'controls["bestButton" .. row_idx].onHover =',
+         'controls["bestButton"..row_idx].tooltipText = self.controls.poesessidButton.tooltipText\n\t')
+    span('controls["priceButton" .. row_idx] = new(', 'local clampItemIndex = function(index)', [[controls["priceButton" .. row_idx] = new("ButtonControl"):ButtonControl({ "TOPLEFT", controls["uri" .. row_idx], "TOPRIGHT" }, { 8, 0, 100, row_height }, "Price Item")
+	controls["priceButton"..row_idx].enabled = false
+	controls["priceButton"..row_idx].tooltipText = self.controls.poesessidButton.tooltipText
+	]])
+    span('-- perform a generic search to make sure the authorization is valid.',
+         'self:SetNotice(self.controls.pbNotice, "Error: " .. tostring(errMsg))\n\t\tend\n\tend)\nend', 'end', true)
+end)
+
+adapt("TradeQueryGenerator", function(_, span)
+    span('ConPrintf("Regenerating QueryMods.lua")', 'function TradeQueryGeneratorClass:BuildModData(queryModFilePath)',
+         'self.modData = {}\nend\n\n')
+end)
+
+adapt("TradeQueryRequests", function(_, span)
+    span('---Main routine for processing request queue', '---Performs search and fetches results\n',
+        [[function TradeQueryRequestsClass:ProcessQueue()
+	for _, queue in pairs(self.requestQueue) do
+		while #queue > 0 do
+			local request = table.remove(queue, 1)
+			request.callback(nil, "Account sign-in disabled", unpack(request.callbackParams or {}))
+		end
+	end
+end
+
+]])
+    span('function TradeQueryRequestsClass:FetchLeagues(realm, callback)', '--- Build search and trade URLs', [[function TradeQueryRequestsClass:FetchLeagues(realm, callback)
+    callback({ "Standard", "Hardcore" }, nil)
+end
+
+]])
+end)
+
+return adapters

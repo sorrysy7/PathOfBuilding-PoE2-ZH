@@ -22,3 +22,4 @@ poe_api_response.json
 *.pem
 *.key
 __pycache__/
+/generated/player-*

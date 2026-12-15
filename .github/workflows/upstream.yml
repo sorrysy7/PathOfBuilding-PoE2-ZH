@@ -1,0 +1,28 @@
+name: 原版更新与兼容性检查
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 测试静态检查工具
+        run: python3 -B tools/test_check_upstream.py
+      - name: 核对官方稳定版并生成待审核报告
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_upstream.py --summary "$GITHUB_STEP_SUMMARY" --latest "$RUNNER_TEMP/latest.json"
+          if ! grep -q '"status": "stable"' "$RUNNER_TEMP/latest.json"; then
+            echo "::warning::发现未经批准的上游变更，请查阅本次任务摘要。稳定版未修改。"
+          fi

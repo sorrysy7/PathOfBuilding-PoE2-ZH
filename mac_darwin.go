@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-//go:embed mac/launcher mac/Info.plist mac/mac_entry.lua mac/start.cpp
+//go:embed mac/launcher mac/Info.plist mac/start.cpp
 var macAssets embed.FS
 
 // The exact mac-v0.1.4 image has a GPT/HFS+ payload. Only read these nine
@@ -68,18 +68,35 @@ func extractNative(dmg, contents string) error {
 	}
 	return nil
 }
-func assembleMac(dmg, stage, root, res string) error {
+func assembleMac(dmg, stage, reuse, res string) error {
 	fmt.Println("正在提取并核验 Apple Silicon 运行库…")
 	contents := filepath.Join(stage, "Contents")
-	if err := extractNative(dmg, contents); err != nil {
+	if reuse != "" {
+		for _, item := range nativeFiles {
+			data, e := os.ReadFile(filepath.Join(filepath.Dir(reuse), item.path))
+			if e != nil {
+				return e
+			}
+			if len(data) != item.size || fmt.Sprintf("%x", sha256.Sum256(data)) != item.sum {
+				return fmt.Errorf("Mac 运行库摘要不匹配 %s", item.path)
+			}
+			mode := os.FileMode(0644)
+			if strings.HasSuffix(item.path, ".dylib") {
+				mode = 0755
+			}
+			if e = write(filepath.Join(contents, item.path), data, mode); e != nil {
+				return e
+			}
+		}
+	} else if err := extractNative(dmg, contents); err != nil {
 		return err
 	}
 	for _, f := range []struct {
 		from, to string
 		mode     os.FileMode
 	}{
-		{"mac/launcher", "MacOS/PoB2-ZH", 0755}, {"mac/Info.plist", "Info.plist", 0644},
-		{"mac/mac_entry.lua", "Resources/src/mac_entry.lua", 0644}, {"mac/start.cpp", "Resources/PoB2-ZH-Launcher.cpp", 0644},
+		{"mac/launcher", "MacOS/Engine", 0755}, {"mac/Info.plist", "Info.plist", 0644},
+		{"mac/start.cpp", "Resources/PoB2-ZH-Launcher.cpp", 0644},
 	} {
 		data, e := macAssets.ReadFile(f.from)
 		if e != nil {
@@ -98,13 +115,7 @@ func assembleMac(dmg, stage, root, res string) error {
 			return e
 		}
 	}
-	id, err := revision(root)
-	if err != nil {
-		return err
-	}
-	if err = write(filepath.Join(res, "runtime-id"), id, 0644); err != nil {
-		return err
-	}
+	var err error
 	fmt.Println("正在本地签名并检查应用完整性…")
 	if err = command("/usr/bin/codesign", "--force", "--timestamp=none", "--sign", "-", stage); err != nil {
 		return err

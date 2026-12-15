@@ -2,8 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"bytes"
-	"crypto/sha256"
 	"embed"
 	"flag"
 	"fmt"
@@ -13,9 +11,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
 )
 
-//go:embed overlay licenses NOTICE.txt LICENSE
+//go:embed overlay/ZhCN plugins licenses NOTICE.txt LICENSE compatibility.json generated
 var assets embed.FS
 
 func write(path string, data []byte, perm fs.FileMode) error {
@@ -72,9 +72,6 @@ func unzip(path, root, resources string) error {
 		if err != nil {
 			return err
 		}
-		if resources != "" && name == "manifest.xml" {
-			buf = bytes.Replace(buf, []byte(`platform="win32"`), []byte(`platform="macos"`), 1)
-		}
 		if err = write(filepath.Join(dest, rel), buf, 0644); err != nil {
 			return err
 		}
@@ -86,7 +83,8 @@ func unzip(path, root, resources string) error {
 	}
 	return nil
 }
-func install(dir string, mac, offline bool) error {
+func install(dir string, mac, offline bool) error { return installFrom(dir, mac, offline, "", false) }
+func installFrom(dir string, mac, offline bool, reuse string, detect bool) error {
 	target := "PoB2-ZH"
 	if mac {
 		target += ".app"
@@ -101,39 +99,78 @@ func install(dir string, mac, offline bool) error {
 	}
 	defer os.RemoveAll(temp)
 	stage := filepath.Join(temp, target)
-	root, res := stage, ""
+	cfg, err := assets.ReadFile("compatibility.json")
+	if err != nil {
+		return err
+	}
+	core, spec, err := slots.Parse(cfg)
+	if err != nil {
+		return err
+	}
+	if spec.SHA256 != portable.checksum || !strings.Contains(portable.url, "/v"+core+"/") {
+		return fmt.Errorf("上游版本与兼容清单不匹配")
+	}
+	payload, res := stage, ""
 	if mac {
 		res = filepath.Join(stage, "Contents", "Resources")
-		root = filepath.Join(res, "src")
+		payload = res
 	}
-	fmt.Println("正在准备中文词库…")
-	catalogs := map[string][]byte{}
-	for _, k := range catalogOrder {
-		path, e := catalog(k).materialize(dir, temp, offline)
-		if e != nil {
-			return e
-		}
-		catalogs[k], e = os.ReadFile(path)
-		if e != nil {
-			return e
+	root := filepath.Join(payload, "Core", core)
+	plugin := filepath.Join(payload, "Plugins", spec.Plugin)
+	var dictionary []byte
+	if detect && reuse == "" && !offline {
+		if _, e := os.Stat(filepath.Join(dir, portable.name)); os.IsNotExist(e) {
+			reuse = priorInstallation(core)
 		}
 	}
-	dictionary, err := buildDictionary(catalogs)
-	if err != nil {
+	if reuse != "" {
+		if mac && filepath.Ext(reuse) == ".app" {
+			reuse = filepath.Join(reuse, "Contents", "Resources")
+		}
+		fmt.Println("正在校验本机原版、运行库和基础词表…")
+		dictionary, err = reuseCore(reuse, core, root, res, spec)
+		if err != nil {
+			return fmt.Errorf("%w。可加 -full 从原始包全新安装", err)
+		}
+	} else {
+		fmt.Println("正在准备中文词库…")
+		catalogs := map[string][]byte{}
+		for _, k := range catalogOrder {
+			path, e := catalog(k).materialize(dir, temp, offline)
+			if e != nil {
+				return e
+			}
+			catalogs[k], e = os.ReadFile(path)
+			if e != nil {
+				return e
+			}
+		}
+		dictionary, err = buildDictionary(catalogs)
+		if err != nil {
+			return err
+		}
+		zipFile, err := portable.materialize(dir, temp, offline)
+		if err != nil {
+			return err
+		}
+		fmt.Println("正在安装独立组件，原版", core, "中文插件", spec.Plugin)
+		if err = unzip(zipFile, root, res); err != nil {
+			return err
+		}
+	}
+	if err = write(filepath.Join(payload, "compatibility.json"), cfg, 0644); err != nil {
 		return err
 	}
-	zipFile, err := portable.materialize(dir, temp, offline)
-	if err != nil {
+	if err = installTree("plugins", filepath.Join(plugin, "Adapter")); err != nil {
 		return err
 	}
-	fmt.Println("正在解压 PoB2 v0.26.0，应用简中补丁…")
-	if err = unzip(zipFile, root, res); err != nil {
+	if err = os.Rename(filepath.Join(plugin, "Adapter", "Bootstrap.lua"), filepath.Join(plugin, "Bootstrap.lua")); err != nil {
 		return err
 	}
-	if err = installTree("overlay", root); err != nil {
+	if err = installTree("overlay/ZhCN", filepath.Join(plugin, "ZhCN")); err != nil {
 		return err
 	}
-	zh := filepath.Join(root, "ZhCN")
+	zh := filepath.Join(plugin, "ZhCN")
 	if err = write(filepath.Join(zh, "Dict.lua"), dictionary, 0644); err != nil {
 		return err
 	}
@@ -152,12 +189,29 @@ func install(dir string, mac, offline bool) error {
 			return err
 		}
 	}
+	if err = slots.Build(payload, core, spec); err != nil {
+		return err
+	}
+	manager, targetExe := "player-windows", filepath.Join(stage, "PoB2-ZH.exe")
 	if mac {
-		dmg, err := macDMG.materialize(dir, temp, offline)
+		manager, targetExe = "player-darwin", filepath.Join(stage, "Contents", "MacOS", "PoB2-ZH")
+	}
+	bin, e := assets.ReadFile("generated/" + manager)
+	if e != nil {
+		return fmt.Errorf("请先执行 tools/package.py 生成启动器: %w", e)
+	}
+	if err = write(targetExe, bin, 0755); err != nil {
+		return err
+	}
+	if mac {
+		var dmg string
+		if reuse == "" {
+			dmg, err = macDMG.materialize(dir, temp, offline)
+		}
 		if err != nil {
 			return err
 		}
-		if err = assembleMac(dmg, stage, root, res); err != nil {
+		if err = assembleMac(dmg, stage, reuse, res); err != nil {
 			return err
 		}
 	} else if _, err = os.Stat(filepath.Join(root, "Path of Building-PoE2.exe")); err != nil {
@@ -170,25 +224,27 @@ func install(dir string, mac, offline bool) error {
 	if mac {
 		fmt.Println("请双击", final)
 	} else {
-		fmt.Println("请双击", filepath.Join(final, "Path of Building-PoE2.exe"))
+		fmt.Println("请双击", filepath.Join(final, "PoB2-ZH.exe"))
 	}
 	return nil
 }
-func run(offline bool) error {
+func run(offline bool, reuse string, full bool) error {
 	exe, e := os.Executable()
 	if e != nil {
 		return e
 	}
-	return install(filepath.Dir(exe), runtime.GOOS == "darwin", offline)
+	return installFrom(filepath.Dir(exe), runtime.GOOS == "darwin", offline, reuse, !full)
 }
 func main() {
 	offline := flag.Bool("offline", false, "仅使用安装器同目录的上游文件")
 	batch := flag.Bool("batch", false, "完成后直接退出")
+	reuse := flag.String("reuse", "", "指定已有的独立版应用或文件夹，离线复用经过校验的原版")
+	full := flag.Bool("full", false, "不自动复用上次安装的原版")
 	flag.Parse()
-	fmt.Println("PoB2 简体中文 v0.26.0-zh.1  |  非官方社区版")
+	fmt.Println("PoB2 简体中文 v1.0.0  |  非官方社区版")
 	fmt.Println("This product isn't affiliated with or endorsed by Grinding Gear Games in any way.")
 	fmt.Println("感谢 Openarl、Path of Building Community、Steven Schmid 和社区翻译者。")
-	err := run(*offline)
+	err := run(*offline, *reuse, *full)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "安装未完成。", err)
 	}
@@ -199,25 +255,4 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
-}
-func revision(root string) ([]byte, error) {
-	h := sha256.New()
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(h, "%s\x00", filepath.ToSlash(rel))
-		s := sha256.Sum256(b)
-		h.Write(s[:])
-		return nil
-	})
-	return []byte(fmt.Sprintf("%x\n", h.Sum(nil)[:16])), err
 }

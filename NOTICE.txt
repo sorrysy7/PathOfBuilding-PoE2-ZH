@@ -1,4 +1,4 @@
-PoB2-ZH • 简体中文社区版 0.26.0-zh.1
+PoB2-ZH • 简体中文社区版 1.0.0 · PoB2 0.26.0
 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -13,8 +13,8 @@ https://www.pathofexile.com/developer/docs
 感谢原作者 David Gowor (Openarl)、Path of Building Community 及全体贡献者。
 Path of Building Community for PoE2 v0.26.0, Copyright (c) 2016 David Gowor.
 https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5
-See licenses/PathOfBuilding-PoE2.md for original notices. The modified Lua
-files in overlay/ change rendering, controls, search, updater and sign-in.
+See licenses/PathOfBuilding-PoE2.md for original notices. The local Lua adapters in
+plugins/ and overlay/ZhCN/ provide rendering, controls, search, update and sign-in changes.
 The build calculator remains upstream code. The Windows executable is unmodified.
 
 感谢 Steven Schmid 和 SimpleGraphic 贡献者带来的 Mac 移植。

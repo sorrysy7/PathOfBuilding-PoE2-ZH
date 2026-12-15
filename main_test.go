@@ -94,9 +94,57 @@ func TestLocalPortable(t *testing.T) {
 		t.Fatal(e)
 	}
 	root := filepath.Join(d, "PoB2-ZH")
-	for _, name := range []string{"Path of Building-PoE2.exe", "ZhCN/Dict.lua", "ZhCN/Render.lua", "LICENSE.md", "Data/QueryMods.lua"} {
+	for _, name := range []string{"Core/0.26.0/Path of Building-PoE2.exe", "PoB2-ZH.exe", "Plugins/1.0.0/ZhCN/Dict.lua", "Plugins/1.0.0/Adapter/Classes.lua", "Core/0.26.0/LICENSE.md", "Core/0.26.0/Data/QueryMods.lua"} {
 		if _, e := os.Stat(filepath.Join(root, name)); e != nil {
 			t.Fatal(e)
+		}
+	}
+}
+
+func TestLocalizedResources(t *testing.T) {
+	for _, n := range []string{"ZhCN/Additional.lua", "ZhCN/Rules.lua"} {
+		if _, err := assets.ReadFile("overlay/" + n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	glyphs, err := assets.ReadFile("overlay/ZhCN/Glyphs.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[rune]bool{}
+	for _, r := range string(glyphs) {
+		known[r] = true
+	}
+	for _, n := range []string{"Additional", "Rules", "zh", "WordPack", "WordUpdate", "WordRequest", "VersionPanel"} {
+		b, err := assets.ReadFile("overlay/ZhCN/" + n + ".lua")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range string(b) {
+			if r > 127 && !known[r] {
+				t.Fatalf("Missing Chinese glyph %q in %s", r, n)
+			}
+		}
+	}
+}
+
+func TestReuseWindows(t *testing.T) {
+	old := os.Getenv("POB_TEST_REUSE")
+	if old == "" {
+		t.Skip("set POB_TEST_REUSE to a previously assembled Windows directory")
+	}
+	dest := os.Getenv("POB_REUSE_DEST")
+	if dest == "" {
+		dest = t.TempDir()
+	}
+	if e := installFrom(dest, false, true, old, false); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestNoRemoteExecutionInOriginal(t *testing.T) {
+	for _, path := range []string{"overlay/Launch.lua", "overlay/Modules/Main.lua", "overlay/Classes/Tooltip.lua"} {
+		if _, e := assets.ReadFile(path); e == nil {
+			t.Fatal("obsolete overlay in installer", path)
 		}
 	}
 }
