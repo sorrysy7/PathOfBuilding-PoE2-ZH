@@ -1,0 +1,15 @@
+PoB2 简体中文社区版 v0.26.0-zh.1   |   Windows 10/11 x64
+
+1. 将 ZIP 完整解压到可写目录，建议使用简短的英文路径。
+2. 双击 PoB2-ZH-Builder.exe，联网下载并验证上游便携版和翻译。预计下载约 426 MB。
+3. 出现“安装完成”后进入旁边的 PoB2-ZH 目录，双击 Path of Building-PoE2.exe。
+4. 打开“导入/导出”，粘贴 PoB2 构筑码并导入。按 F7 切换语言。
+
+安装器未签名，建议核对来源和 SHA-256。无需关闭系统安全设置。
+默认存档在 PoB2-ZH\Builds\，请保留整个便携版文件夹。升级请先备份，再解压到新目录。
+本版不启用游戏账号登录和在线交易查询。使用在线分享会将构筑发到所选网站。
+
+感谢 Openarl、Path of Building Community、Steven Schmid、woolkingx 和所有社区贡献者。
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+出处及许可见 NOTICE.txt、LICENSE、licenses 和 overlay/ZhCN/OFL.txt。
+项目 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH

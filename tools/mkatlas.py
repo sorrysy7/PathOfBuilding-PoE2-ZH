@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Build lazy-loaded, 32 by 32-slot Chinese glyph textures for stock SimpleGraphic.
+Usage: python mkatlas.py [extra-input.lua ...] [--out ZhCN]
+Requirements: Pillow and fonttools. No fonts or dependencies are installed at runtime.
+"""
+from collections import Counter
+from pathlib import Path
+from hashlib import sha256
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
+import argparse
+import json
+import shutil
+import unicodedata as ud
+
+HERE = Path(__file__).resolve().parent
+LANG = HERE.parent / "lang"
+FONT_HASH = 'a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da'
+COLS = 32
+CELL = 32
+N = COLS * COLS
+EM = 28
+# Put frequently used glyphs together so most frames only need a few pages.
+PRIORITY = '流放之路武器大师天赋树角色创建新的构筑技能物品装备攻击伤害增益辅助生命法力消耗暴击防御抗性火焰冰霜闪电物理混沌等级品质持续时间范围最大最小总和额外点数显示选择自动导入导出设置搜索配置计算返回保存取消关闭确定开启切换简体中文默认语言中英按键当前版本恢复范围默认有效生命每秒速度概率命中闪避护甲能量护盾精魂增加提高减少降低召唤法术元素穿透获得敌人上限对比删除重置移除按钮，。；：（）·→×…「」【】、！％！？'
+# Extra ranges for CJK names (including traditional), item notes and symbols.
+RANGES = [(0x4E00, 0xA000), (0x3000, 0x3100), (0xFF01, 0xFF61),
+          (0x00A0, 0x0180), (0x2000, 0x2070), (0x2190, 0x2300),
+          (0x2460, 0x24FF), (0x2500, 0x27FF), (0x0391, 0x03CA),
+          (0x0400, 0x0500)]
+
+
+def text_from(path):
+    s = path.read_text(encoding='utf-8-sig')
+    if path.suffix.lower()=='.json':
+        return json.dumps(json.loads(s), ensure_ascii=False)
+    return s
+
+
+def repertoire(font_path, sources, compact):
+    face = TTFont(str(font_path))
+    cmap = set(face.getBestCmap())
+    face.close()
+    usage = Counter()
+    for path in sources:
+        usage.update(ch for ch in text_from(path) if ord(ch)>127)
+    sequence = {}
+    def add(ch):
+        cp=ord(ch)
+        if cp>127 and cp in cmap and ud.category(ch) not in ('Cc','Cf','Mn','Cs','Cn'):
+            sequence[ch] = None
+    for ch in PRIORITY:
+        add(ch)
+    for ch in sorted(usage, key=lambda key:(-usage[key],key)):
+        add(ch)
+    # Include all GB2312 characters before the long tail of less common CJK.
+    for hi in range(0xA1, 0xF8):
+        for lo in range(0xA1, 0xFF):
+            for ch in bytes([hi,lo]).decode('gb2312', errors='ignore'):
+                add(ch)
+    if not compact:
+        for start,end in RANGES:
+            for cp in range(start,end):
+                add(chr(cp))
+    missing=sorted(set(usage)-set(sequence))
+    if missing:
+        print(f'Fallback to native renderer for {len(missing)} symbols: {missing[:30]}')
+    return ''.join(sequence)
+
+
+def make_page(font, chars, destination):
+    alpha = Image.new('L',(COLS*CELL,COLS*CELL),0)
+    draw = ImageDraw.Draw(alpha)
+    for i,ch in enumerate(chars):
+        x,y = (i%COLS)*CELL, (i//COLS)*CELL
+        # Noto Sans SC's ideographic bounds sit ~0.38em above its baseline.
+        # A shared baseline keeps the relative position of punctuation intact.
+        cx,baseline=x+CELL//2, y+CELL//2+round(.38*EM)
+        bbox=font.getbbox(ch,anchor='ms')
+        if bbox[2]-bbox[0]>CELL-2 or bbox[3]-bbox[1]>CELL-2:
+            pad=Image.new('L',(bbox[2]-bbox[0],bbox[3]-bbox[1]),0)
+            ImageDraw.Draw(pad).text((-bbox[0],-bbox[1]),ch,font=font,anchor='ms',fill=255)
+            pad.thumbnail((CELL-2,CELL-2),Image.Resampling.LANCZOS)
+            alpha.paste(pad,(cx-pad.width//2, y+(CELL-pad.height)//2))
+        else:
+            # Prevent any overhanging mark from entering another glyph's slot.
+            cx=max(x+1-bbox[0],min(x+CELL-1-bbox[2],cx))
+            baseline=max(y+1-bbox[1],min(y+CELL-1-bbox[3],baseline))
+            draw.text((cx,baseline),ch,font=font,anchor='ms',fill=255)
+    page=Image.new("RGBA",alpha.size,(255,255,255,0))
+    page.putalpha(alpha)
+    page.save(destination,compress_level=5)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('extra',nargs='*',type=Path)
+    p.add_argument('--out',type=Path,default=HERE/'ZhCN')
+    p.add_argument('--font',type=Path,default=HERE/'NotoSansSC.ttf')
+    p.add_argument('--compact',action='store_true',help='Include only translations and common GB2312 characters')
+    args=p.parse_args()
+    args.out.mkdir(parents=True,exist_ok=True)
+    sources=[p for p in [LANG/'zh.json',LANG/'zh.lua'] if p.is_file()]+args.extra
+    print('Translation inputs:',[str(s) for s in sources],flush=True)
+    digest=sha256(args.font.read_bytes()).hexdigest()
+    if digest!=FONT_HASH:
+        print('Warning: font differs from the original Noto Sans SC. Verify license and glyph metrics.')
+    chars=repertoire(args.font,sources,args.compact)
+    font=ImageFont.truetype(str(args.font),EM,layout_engine=ImageFont.Layout.BASIC)
+    font.set_variation_by_axes([525])
+    pages=[chars[i:i+N] for i in range(0,len(chars),N)]
+    for i,page in enumerate(pages,start=1):
+        make_page(font,page,args.out/f'Glyphs-{i:02}.png')
+    (args.out/'Glyphs.lua').write_text('-- Generated by mkatlas.py. Each string represents a 32 x 32 glyph sheet.\nreturn {\n' + ''.join('    "'+page+'",\n' for page in pages) + '}\n',encoding='utf-8')
+    license_file = HERE.parent / 'overlay/ZhCN/OFL.txt'
+    if license_file.resolve() != (args.out/'OFL.txt').resolve():
+        shutil.copyfile(license_file, args.out/'OFL.txt')
+    (args.out/'Font.txt').write_text(
+        'Chinese bitmap glyph sheets generated from Noto Sans SC (weight 525).\n'
+        'Source: https://github.com/google/fonts/tree/main/ofl/notosanssc\n'
+        'NotoSansSC[wght].ttf SHA-256: '+digest+'\n'
+        'The bitmap font is distributed under the SIL Open Font License 1.1. See OFL.txt.\n',
+        encoding='utf-8')
+    if (HERE/'Render.lua').exists() and args.out.resolve()!=HERE:
+        shutil.copyfile(HERE/'Render.lua',args.out/'Render.lua')
+    print(f'Generated {len(chars):,} glyphs across {len(pages)} sheets in {args.out}',flush=True)
+
+
+if __name__=='__main__':
+    main()

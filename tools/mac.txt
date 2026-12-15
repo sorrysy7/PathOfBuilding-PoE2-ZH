@@ -1,0 +1,16 @@
+PoB2 简体中文社区版 v0.26.0-zh.1   |   macOS 13+ · Apple Silicon
+
+1. 在可写文件夹中完整解压。保留 Install.command 和 PoB2-ZH-Builder 在同一目录。
+2. 双击 Install.command，联网下载并验证原包和翻译文件。预计下载约 713 MB，建议预留 3 GB 空间。
+3. 出现“安装完成”后双击旁边的 PoB2-ZH.app。以后直接打开应用，可移至“应用程序”。
+4. 打开“导入/导出”，粘贴 PoB2 构筑码并导入。按 F7 或 Fn + F7 切换语言。
+
+本机签名，未经 Apple 公证。若遇到系统提示，请先核对来源和 SHA-256。无需关闭系统安全设置。
+默认存档位于 ~/Library/Application Support/PoB2-ZH/Path of Building (PoE2)/Builds/
+不会覆盖同名应用。升级请先备份，再解压到新文件夹。
+本版不启用游戏账号登录和在线交易查询。使用在线分享会将构筑发到所选网站。
+
+感谢 Openarl、Path of Building Community、Steven Schmid、woolkingx 和所有社区贡献者。
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+出处及许可见 NOTICE.txt、LICENSE、licenses 和 overlay/ZhCN/OFL.txt。
+项目 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH

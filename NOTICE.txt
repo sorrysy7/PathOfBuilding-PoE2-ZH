@@ -1,0 +1,44 @@
+PoB2-ZH • 简体中文社区版 0.26.0-zh.1
+https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+本项目由社区独立维护，与 Grinding Gear Games、Path of Building Community、
+PoeCharm 及其他上游作者没有隶属关系，未获官方背书。
+Path of Exile、Path of Exile 2 的名称、图像、游戏数据、文本和商标归
+Grinding Gear Games 或其相应权利人所有。MIT 许可仅适用于相应软件代码。
+安装器按版本从上游获取依赖和翻译文件，在本机构建。使用前请阅读：
+https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy
+https://www.pathofexile.com/developer/docs
+
+感谢原作者 David Gowor (Openarl)、Path of Building Community 及全体贡献者。
+Path of Building Community for PoE2 v0.26.0, Copyright (c) 2016 David Gowor.
+https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5
+See licenses/PathOfBuilding-PoE2.md for original notices. The modified Lua
+files in overlay/ change rendering, controls, search, updater and sign-in.
+The build calculator remains upstream code. The Windows executable is unmodified.
+
+感谢 Steven Schmid 和 SimpleGraphic 贡献者带来的 Mac 移植。
+PathOfBuilding-Mac mac-v0.1.4, Copyright (c) 2026 Steven Schmid.
+https://github.com/stevschmid/PathOfBuilding-Mac/releases/tag/mac-v0.1.4
+See licenses/PathOfBuilding-Mac.txt and licenses/SimpleGraphic.txt.
+The ARM64 launcher adapts the loading model, data paths and runtime staging.
+
+感谢 woolkingx 和 PathOfBuilding-PoE2-i18n 贡献者的繁中词库。
+https://github.com/woolkingx/PathOfBuilding-PoE2-i18n/tree/8bca2c7351c7f18cd8eb4b5ba345e0b49f3c11ed
+See licenses/Translations.md. Five zh_TW catalogs are obtained from upstream
+at installation, filtered and adapted to Simplified Chinese on the local device.
+感谢 ZdDroid、Chuanhsing、PoeCharm 和流亡编年史团队对中文工具生态的贡献。
+https://poe2db.tw/cn/PoeCharm
+本项目独立实现，不打包 PoeCharm 程序或其简中词库。
+
+字形图集源自 Noto Sans SC，由 SIL Open Font License 1.1 授权。
+See overlay/ZhCN/Font.txt and OFL.txt (installed under ZhCN/).
+OpenCC 字典来自 OpenCC / opencc-python-reimplemented 0.1.7，使用 Apache-2.0 许可。
+Open Chinese Convert by BYVoid and contributors.
+OpenCC for Python by Yichen Huang (Eugene) and contributors.
+https://github.com/BYVoid/OpenCC
+https://github.com/yichen0831/opencc-python
+lang/TSCharacters.txt and lang/TSPhrases.txt use the original dictionary data
+with normalized line endings. See licenses/Apache-2.0.txt.
+Go runtime and standard library: Copyright 2009 The Go Authors.
+See licenses/Go.txt and licenses/THIRD-PARTY.txt for additional notices.
