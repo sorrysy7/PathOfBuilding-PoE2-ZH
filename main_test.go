@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
 )
 
 func TestNoOverwrite(t *testing.T) {
@@ -94,7 +97,24 @@ func TestLocalPortable(t *testing.T) {
 		t.Fatal(e)
 	}
 	root := filepath.Join(d, "PoB2-ZH")
-	for _, name := range []string{"Core/0.26.0/Path of Building-PoE2.exe", "PoB2-ZH.exe", "Plugins/1.0.0/ZhCN/Dict.lua", "Plugins/1.0.0/Adapter/Classes.lua", "Core/0.26.0/LICENSE.md", "Core/0.26.0/Data/QueryMods.lua"} {
+	cfg, err := assets.ReadFile("compatibility.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, spec, err := slots.Parse(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, plug := "Core/"+version+"/", "Plugins/"+spec.Plugin+"/"
+	for _, name := range []string{
+		core + "Path of Building-PoE2.exe", "PoB2-ZH.exe", core + "LICENSE.md", core + "Data/QueryMods.lua",
+		plug + "ZhCN/Dict.lua", plug + "Adapter/Classes.lua", plug + "Adapter/Manager.lua", plug + "Adapter/Catalog.lua",
+		plug + "Adapter/GearAdvisor/Main.lua", plug + "Adapter/GearAdvisor/Session.lua",
+		plug + "Adapter/GearAdvisor/Engine.lua", plug + "Adapter/GearAdvisor/Preview.lua",
+		plug + "Adapter/GearAdvisor/Affixes.lua", plug + "Adapter/GearAdvisor/Report.lua",
+		plug + "Adapter/GearAdvisor/Rankings.lua", plug + "Adapter/GearAdvisor/Overview.lua",
+		plug + "Adapter/GearAdvisor/ItemCard.lua", plug + "Adapter/GearAdvisor/Equipment.lua",
+	} {
 		if _, e := os.Stat(filepath.Join(root, name)); e != nil {
 			t.Fatal(e)
 		}
@@ -115,8 +135,20 @@ func TestLocalizedResources(t *testing.T) {
 	for _, r := range string(glyphs) {
 		known[r] = true
 	}
-	for _, n := range []string{"Additional", "Rules", "zh", "WordPack", "WordUpdate", "WordRequest", "VersionPanel"} {
-		b, err := assets.ReadFile("overlay/ZhCN/" + n + ".lua")
+	paths, err := fs.Glob(assets, "overlay/ZhCN/*.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.WalkDir(assets, "plugins", func(name string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(name, ".lua") {
+			paths = append(paths, name)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range paths {
+		b, err := assets.ReadFile(n)
 		if err != nil {
 			t.Fatal(err)
 		}

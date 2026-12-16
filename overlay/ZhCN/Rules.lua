@@ -41,6 +41,8 @@ local function numberedSlot(s,atom)
     return atom(s)
 end
 function rules.dynamic(s,atom)
+    local variant,count=s:match("^Variant: (.-) %((%d+) variants%)$")
+    if variant then return "版本 "..(atom(variant) or variant).."（共 "..count.." 种）" end
     local specificOption=s:match("^This option is specific to '(.-)'%.$")
     if specificOption then return "此选项仅适用于“"..(atom(specificOption) or specificOption).."”。" end
     local slot=s:match("^Removing this item from (.+) will give you:$")

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
@@ -155,5 +156,73 @@ func TestUpgradeFailureThenRollback(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "Profiles", old.Profile, "Builds", "one.xml")); string(b) != "baseline" {
 		t.Fatal("saved build changed")
+	}
+}
+
+func TestBusyStoreCancelAndRetry(t *testing.T) {
+	root := testStore(t)
+	old := release(t, root, "0.26.0", "1.2.1")
+	layout, id, err := old.installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := old.choose(layout, id)
+	if _, _, err = old.prepare(sel, layout, id); err != nil {
+		t.Fatal(err)
+	}
+	if err = old.promote(sel, id); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "session.lock")
+	held, err := lockStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	next := release(t, root, "0.26.0", "1.3.0")
+	lock, err := next.acquireLock(func(msg string) (bool, error) {
+		for _, part := range []string{"1.2.1", "1.3.0", "保存构筑", "完全退出"} {
+			if !strings.Contains(msg, part) {
+				t.Fatalf("missing %q in %q", part, msg)
+			}
+		}
+		return false, nil
+	})
+	if err != nil || lock != nil || next.state != (state{}) {
+		t.Fatal("cancel should leave the new launcher idle", err)
+	}
+	after := player{root: root}
+	if err = after.load(); err != nil || after.state != old.state {
+		t.Fatal("cancel changed the saved selection", err)
+	}
+
+	attempts := 0
+	lock, err = next.acquireLock(func(string) (bool, error) {
+		attempts++
+		if attempts == 2 {
+			if e := held.Close(); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return attempts <= 2, nil
+	})
+	if err != nil || lock == nil || attempts != 2 {
+		t.Fatal("retry should acquire the lock only after exit", attempts, err)
+	}
+	lock.Close()
+}
+
+func TestStoreAccessErrorDoesNotPromptRetry(t *testing.T) {
+	p := player{root: t.TempDir()}
+	if err := os.Mkdir(filepath.Join(p.root, "session.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.acquireLock(func(string) (bool, error) {
+		t.Fatal("store access error reported as a running instance")
+		return false, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "读写权限") {
+		t.Fatal(err)
 	}
 }

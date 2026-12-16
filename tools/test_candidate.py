@@ -59,7 +59,7 @@ def install(tmp, env):
                 installer.write_bytes(binary)
                 installer.chmod(0o700)
     require((dist / "SHA256SUMS.txt").read_text().splitlines() == checksums, "安装器摘要不符")
-    subprocess.run([installer, "-batch"], check=True, env=env, cwd=tmp, timeout=2400)
+    subprocess.run([installer, "-batch"], check=True, env=env, cwd=tmp, timeout=4200)
     return tmp / "PoB2-ZH.app"
 
 
@@ -106,6 +106,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用")
     parser.add_argument("--headless-src", type=Path, help="读取指定上游 src 的固定测试文件")
+    parser.add_argument("--fixture", type=Path, help="可选的本机 XML，只读测试，不上传或输出角色数据")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pob2-candidate-") as root:
         tmp = Path(root).resolve()
@@ -120,13 +121,19 @@ def main():
         subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
                         "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
                         "-o", runner], check=True, cwd=tmp, env=env)
-        env.update(PARITY_XML=":sample:", TESTDIR=str(profile), POB2_PROFILE=str(profile),
+        for test in ("test_plugin_manager.lua", "test_gear_engine.lua"):
+            subprocess.run([runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
+        env.update(PARITY_XML=str(args.fixture.resolve()) if args.fixture else ":sample:",
+                   POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile),
                    POB2_HEADLESS_SRC=str(tmp/"stubs"), POB2_NATIVE_PATH=str(native/"?.dylib"))
         for mode in ("original", "localized"):
             result = subprocess.run([runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
                                     env=dict(env, PARITY_MODE=mode), text=True, stdout=subprocess.PIPE,
-                                    timeout=240)
+                                    timeout=420)
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
+            if mode == "localized":
+                require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")
+                print("PASS: plugin manager, gear advisor and multi-step preview")
             print(result.stdout.strip().splitlines()[-1])
 
 

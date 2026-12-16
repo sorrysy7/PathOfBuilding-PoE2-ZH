@@ -36,8 +36,36 @@ function ui.attach(app)
             return ZhCN.active and "更新管理" or "Updates"
         end,function() launch:CheckForUpdate(false) end)
         c.words.tooltipText=function() return ZhCN.updates:summary().."  [Ctrl+U]" end
-        c.forkLabel.label="^8PoB2 ZH · "..(os.getenv("POB2_PLUGIN") or "1.0.0")
+        self.pluginManager=LoadModule("Adapter/Manager").new(self,self.userPath)
+        local manager=self.pluginManager
+        c.forkLabel=nil
+        c.versionLabel.x=144
+        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.3.1").."  /  PoB "..launch.versionNumber
+        c.plugins=new("ButtonControl"):ButtonControl(anchor,{144,-24,64,20},function()
+            return ZhCN.active and "插件" or "Plugins"
+        end,function() manager:show() end)
+        c.plugins.tooltipText=function() return ZhCN.active and "管理功能插件  [F8]" or "Plugin manager  [F8]" end
+        c.gearAdvisor=new("ButtonControl"):ButtonControl(anchor,{212,-24,88,20},function()
+            return ZhCN.active and "装备顾问" or "Upgrades"
+        end,function() manager:open("gear-advisor") end)
+        c.gearAdvisor.shown=function() return self.mode=="BUILD" and manager:enabled("gear-advisor") end
+        c.gearAdvisor.tooltipText=function() return ZhCN.active and "装备升级顾问  [F9]" or "Gear advisor  [F9]" end
+        self.onFrameFuncs.ZHPlugins=function() manager:tick() end
         self.betaTest=false
+    end
+    local keyDown,shutdown=app.OnKeyDown,app.Shutdown
+    function app:OnKeyDown(key,...)
+        if self.pluginManager and not self.popups[1] then
+            if key=="F8" then return self.pluginManager:show() end
+            if key=="F9" and self.mode=="BUILD" and self.pluginManager:enabled("gear-advisor") then
+                return self.pluginManager:open("gear-advisor")
+            end
+        end
+        return keyDown(self,key,...)
+    end
+    function app:Shutdown(...)
+        if self.pluginManager then self.pluginManager:shutdown() end
+        return shutdown(self,...)
     end
     function app:SetManifestBranch() end
     function app:OpenOptionsPopup(...)

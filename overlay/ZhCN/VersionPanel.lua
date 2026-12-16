@@ -50,7 +50,7 @@ function panel.new(request)
     local session=env("POB2_SESSION")
     local previous=env("POB2_PREVIOUS")
     local backup=env("POB2_BACKUP")~=nil
-    local plugin=env("POB2_PLUGIN") or "1.0.0"
+    local plugin=env("POB2_PLUGIN") or "1.3.1"
     local target="上版"
     if previous and #previous<30 and (previous=="上一份存档" or previous:match("^%d+%.%d+%.%d+ / %d+%.%d+%.%d+$")) then
         target=previous

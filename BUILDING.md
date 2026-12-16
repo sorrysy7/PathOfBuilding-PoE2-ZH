@@ -18,7 +18,7 @@ python3 tools/package.py
 - 在 Plugins/插件版本 下安装独立模块。运行目录按文件清单摘要生成，启动器先检查本机兼容清单和文件摘要，再把运行副本的原版 Launch.lua 以 OriginalLaunch.lua 保留。Bootstrap 作为运行副本入口，检查启动及界面适配点后在内存中加载。计算模块使用原版。
 - 启动器在成功渲染 3 帧后才切换记录。新候选未完成初始化并退出时，尝试之前可用的本地组合。插件与原版有不兼容改动时必须适配并重新验证。仅兼容相同启动器协议，原生 ABI 改变时须同时更新启动器。保留旧应用作为独立回退路径。
 - 安装器可用 -reuse 原独立版路径 指定要复用的本机原版。Mac 传入 .app，Windows 传入 PoB2-ZH 文件夹。默认尝试上次成功启动的同引擎安装源。复用校验失败时不自动信任本机文件，使用 -full 可重新获取已批准原包。密钥及程序代码不经词库通道传输。
-- 兼容清单的 files 是 14 个适配点的原始文件 SHA-256。reuse 中的原版和字体目录摘要按相对路径逐字节排序，对每个文件依次写入 UTF-8 相对路径、零字节、SHA-256 原始 32 字节，再求整体 SHA-256。更换版本要同步更新 sources.go、兼容表、版本专用适配器、词表和测试辅助文件的固定摘要。
+- 兼容清单的 files 记录了界面适配点和装备顾问依赖的原始文件 SHA-256。reuse 中的原版和字体目录摘要按相对路径逐字节排序，对每个文件依次写入 UTF-8 相对路径、零字节、SHA-256 原始 32 字节，再求整体 SHA-256。更换版本要同步更新 sources.go、兼容表、版本专用适配器、词表和测试辅助文件的固定摘要。
 
 ## 自动检查
 
@@ -36,7 +36,7 @@ python3 tools/package.py
 
 ## 词条热更新
 
-[维护流程及版本规则](hotfix/README.md) 适用于 zh.3 和独立版 1.0.0。客户端只接收纯文本，工具和工作流负责校验与生成累计词表。更换客户端兼容版本时，应同步修改工作流、词表文件名、生成器和 WordPack.lua 中的版本号，保留旧客户端的发布文件。
+[维护流程及版本规则](hotfix/README.md) 适用于 zh.3 和独立版 1.0.0、1.1.0、1.2.0、1.2.1、1.3.0 和 1.3.1。客户端只接收纯文本，工具和工作流负责校验与生成累计词表。更换客户端兼容版本时，应同步修改工作流、词表文件名、生成器和 WordPack.lua 中的版本号，保留旧客户端的发布文件。
 
 ## 维护与测试
 
@@ -45,3 +45,20 @@ python3 tools/package.py
 - 修改字形时可安装 Pillow、fonttools，使用 [Font.txt](overlay/ZhCN/Font.txt) 中指定版本的字体运行 `python3 tools/mkatlas.py lang/ui.json lang/manual.json --font /path/to/font.ttf --out overlay/ZhCN`。图集排列取决于文本频率，发布版已包含成品。保留字形和字体许可。
 - 打包后可执行 `go test -count=1 ./...`。集成测试另设环境变量 `POB_TEST_ORIGINALS` 指向含上述已校验文件的可写测试目录，执行 `go test -count=1 -run TestLocalPortable -v`，成功后会在指定目录保留新生成的 Windows 便携版。测试不覆盖已有目录。
 - 提交前检查 ZIP 完整性，核对下载摘要和 Windows 原始二进制，复查应用签名，并验证导入、保存重载、中文搜索、切换语言及两端计算结果。不提交测试用的个人构筑。
+
+
+## 添加内置功能插件
+
+1. 在 `plugins/模块名/Main.lua` 返回一个新表，提供 `:open()`，并按需实现 `:init(app, manager)`、`:tick()` 和 `:shutdown()`。长任务在多帧之间分批执行，停用时释放临时状态。可参考 `plugins/GearAdvisor/`。
+2. 在 `plugins/Catalog.lua` 添加唯一的小写英文 ID、版本、API 版本、适配引擎列表、模块名 `Adapter/模块名/Main`、默认开关、中英文名称和摘要。每个已适配的插件都能从 F8 面板打开，无需改动上游启动文件。更新引擎时也要复查新插件所依赖的文件，并记录在 `compatibility.json` 中。
+3. 调用 `manager:popup(id, ...)` 打开弹窗，参数同原版 `main:OpenPopup`。用 `manager:guard(id, callback)` 包住额外回调，防止实例停用之后继续响应事件。回调错误会使该插件暂停，重新打开管理器可重试。所有内置 Lua 代码与应用在同一进程运行，故障处理不能阻止恶意行为或死循环。只打包经过审核的代码。
+4. 插件开关仅在当前档案下保存，文件为 `PoB2-plugin-<id>.txt`，只接受 on 和 off。新档案使用清单默认值。独立功能模块随安装器升级，词库更新通道不下发代码。
+5. 在 Mac 上运行 `python3 -B tools/test_candidate.py --app /路径/PoB2-ZH.app --headless-src /路径/PathOfBuilding-PoE2/src`，覆盖管理器、排序、试穿、回退和原版数值对照。可用 `--fixture /路径/本地构筑.xml` 对另一份构筑做只读回归。公开 CI 使用合成构筑。
+
+### 装备顾问回归
+
+用 `python3 -B tools/test_candidate.py --app /path/to/PoB2-ZH.app --headless-src /path/to/PathOfBuilding-PoE2/src` 对比同版原包。默认使用合成构筑，可另加 `--fixture /path/to/build.xml` 只读检查本地构筑。测试覆盖原版指标与 XML 往返、任务奖励重算、现装分数、传奇覆盖与排序、稀有词缀合法性、界面跳转和连续试穿。切换版本时同时复核原版的任务奖励表和稀有词缀数据。
+
+[装备详情](plugins/GearAdvisor/ItemCard.lua) 复用原版装备提示。更新引擎时，复核 `Classes/ItemsTab.lua` 的 `AddItemTooltip` 及 `TooltipHost`、`Tooltip`、`Control` 的绘制接口。分别在现装、传奇榜、稀有目标和手动试穿候选上悬停并点击，对照原版装备页的稀有度、品质、需求和词缀。再切换语言、栏位与试穿方案，核对显示的装备和当前选择一致。
+
+在 `Preview.lua` 中，主副手的试穿复用原版 `Calcs.getMiscCalculator` 关闭 Full DPS 时的计算步骤，额外读取试穿后的主技能和武器组。升级时对照 `CalcActiveSkill.lua` 的技能限制和 `Calcs.lua` 的计算路径。添加副本使用 [Equipment.lua](plugins/GearAdvisor/Equipment.lua) 调用原版 `AddItem(item, true)`。回归测试覆盖筛选后的定位、未穿戴、原版撤销和重做、未保存编辑保护，以及模拟装备的主技能伤害和有效生命一致性。

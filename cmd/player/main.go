@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -268,13 +269,62 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 		}
 	}
 }
+
+var errStoreBusy = errors.New("PoB2-ZH 已在运行")
+
+func (p *player) lockMessage() string {
+	// This snapshot is only for display. After acquiring the lock, run reads
+	// state.json again to pick up changes made while the dialog was open.
+	snapshot := player{root: p.root}
+	version := func(id string) string {
+		if _, err := hex.DecodeString(id); err == nil && len(id) == 64 {
+			if l, _, err := slots.Read(slots.Dir(p.root, id), id); err == nil {
+				return l.Plugin
+			}
+		}
+		return "未知"
+	}
+	last, target := "未知", "未知"
+	if snapshot.load() == nil {
+		last = version(snapshot.state.Active.Slot)
+	}
+	if l, id, err := p.installed(); err == nil {
+		target = l.Plugin
+		if s := snapshot.choose(l, id); s.Slot != id {
+			target = version(s.Slot)
+		}
+	}
+	return fmt.Sprintf("PoB2-ZH 已在运行。\n上次成功启动的版本为 %s，本次要打开 %s。\n\n请先在原窗口保存构筑，完全退出 PoB2-ZH 后点击“重试”。点击“取消”可继续使用原窗口。", last, target)
+}
+
+// A nil file without an error means the user cancelled this launch.
+func (p *player) acquireLock(prompt func(string) (bool, error)) (*os.File, error) {
+	for {
+		lock, err := lockStore(filepath.Join(p.root, "session.lock"))
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, errStoreBusy) {
+			return nil, fmt.Errorf("无法锁定存档目录，请检查读写权限。%w", err)
+		}
+		msg := p.lockMessage()
+		retry, err := prompt(msg)
+		if err != nil {
+			return nil, fmt.Errorf("%s\n%w", msg, err)
+		}
+		if !retry {
+			return nil, nil
+		}
+	}
+}
+
 func (p *player) run() error {
 	if e := os.MkdirAll(p.root, 0700); e != nil {
-		return e
+		return fmt.Errorf("无法创建存档目录，请检查读写权限。%w", e)
 	}
-	lock, e := lockStore(filepath.Join(p.root, "session.lock"))
-	if e != nil {
-		return fmt.Errorf("请先关闭已运行的独立版，或检查存档目录权限。%w", e)
+	lock, e := p.acquireLock(retryLock)
+	if e != nil || lock == nil {
+		return e
 	}
 	defer lock.Close()
 	if e = p.load(); e != nil {

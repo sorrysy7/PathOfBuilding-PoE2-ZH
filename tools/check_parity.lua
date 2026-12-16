@@ -143,5 +143,17 @@ else
     end
     compare(reference, values, "original vs localized")
 end
+local tools = getenv("POB2_TEST_TOOLS")
+if mode == "localized" and tools then
+    run(tools.."/test_gear_preview.lua")(build, LoadModule("Adapter/GearAdvisor/Preview"))
+    run(tools.."/test_gear_ui.lua")(build, fixture==":sample:", tools)
+    local preview = LoadModule("Adapter/GearAdvisor/Preview")
+    run(tools.."/test_gear_affixes.lua")(build, LoadModule("Adapter/GearAdvisor/Affixes"), preview)
+    run(tools.."/test_gear_rankings.lua")(preview.build(build,{}), LoadModule("Adapter/GearAdvisor/Rankings"))
+    run(tools.."/test_equipment.lua")(build)
+    compare(values, capture(), "gear advisor")
+    check("plugin integration")
+    output("PASS", "plugin manager, item comparison, planning, unchanged build")
+end
 for _, key in ipairs(stats) do output(key, values[key]) end
 output("PASS", mode, version, #stats .. " metrics, 9 pages, XML roundtrip")

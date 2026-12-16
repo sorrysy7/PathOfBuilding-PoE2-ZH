@@ -1,6 +1,7 @@
 -- UI additions and numeric patterns. @1, @2, ... refer to the original numbers, including signs.
 return {
   words = {
+    ["Advisor Upgrade"] = "顾问推荐",
     ["# of Empowered"] = "强化次数",
     ["% Quality"] = "% 品质",
     ["(Active)"] = "（已启用）",
