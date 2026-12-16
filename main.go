@@ -241,7 +241,7 @@ func main() {
 	reuse := flag.String("reuse", "", "指定已有的独立版应用或文件夹，离线复用经过校验的原版")
 	full := flag.Bool("full", false, "不自动复用上次安装的原版")
 	flag.Parse()
-	fmt.Println("PoB2 简体中文 v1.3.1  |  非官方社区版")
+	fmt.Println("PoB2 简体中文 v1.4.0  |  非官方社区版")
 	fmt.Println("This product isn't affiliated with or endorsed by Grinding Gear Games in any way.")
 	fmt.Println("感谢 Openarl、Path of Building Community、Steven Schmid 和社区翻译者。")
 	err := run(*offline, *reuse, *full)

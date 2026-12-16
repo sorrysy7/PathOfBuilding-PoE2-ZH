@@ -131,9 +131,13 @@ def main():
                                     env=dict(env, PARITY_MODE=mode), text=True, stdout=subprocess.PIPE,
                                     timeout=420)
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
+            for line in result.stdout.splitlines():
+                if line.startswith(("SCAN\t", "FIXES\t")):
+                    print(line)
             if mode == "localized":
                 require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")
-                print("PASS: plugin manager, gear advisor and multi-step preview")
+                require("FIXES\t" in result.stdout, "未完成近战计算插件测试")
+                print("PASS: plugins, gear advisor, native rankings and tree input")
             print(result.stdout.strip().splitlines()[-1])
 
 

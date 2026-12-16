@@ -106,6 +106,29 @@ local function compare(reference, current, stage)
                "Parity mismatch in " .. stage .. " for " .. key)
     end
 end
+local tools=getenv("POB2_TEST_TOOLS")
+-- Keep the native parity gate independent of the optional calculations.
+-- Exercise preferences using just this single in-memory preference file.
+local function switch(on)
+    local ioOpen, pref = io.open
+    local path = main.pluginManager.byId["calc-fixes"].path
+    io.open=function(name, access)
+        if name~=path then return ioOpen(name,access) end
+        return {write=function(_,s) pref=s return true end, read=function() return pref end,
+            close=function() return true end}
+    end
+    local ok=main.pluginManager:setEnabled("calc-fixes",on)
+    io.open=ioOpen
+    assert(ok and main.pluginManager:enabled("calc-fixes")==on,"Cannot toggle calculation fixes")
+end
+if mode=="localized" then
+    assert(main.pluginManager.byId["calc-fixes"].instance,"Calculation fixes failed to start")
+    switch(false)
+elseif tools then
+    local audit=run(tools.."/scan_skill_flags.lua")(data,SkillType)
+    local n=audit.counts
+    output("SCAN",n.skills,n.statSets,n.attackMelee,n.blankSkills,n.blankParts)
+end
 load(xml)
 local values = capture()
 for _, page in ipairs({"TREE","ITEMS","CALCS","SKILLS","IMPORT","CONFIG","NOTES","PARTY","COMPARE"}) do
@@ -143,16 +166,31 @@ else
     end
     compare(reference, values, "original vs localized")
 end
-local tools = getenv("POB2_TEST_TOOLS")
 if mode == "localized" and tools then
+    switch(true)
+    runCallback("OnFrame")
+    check("enable calculation fixes")
+    local adjusted=capture()
+    run(tools.."/test_tree_input.lua")(build)
+    compare(adjusted,capture(),"Chinese tree input")
     run(tools.."/test_gear_preview.lua")(build, LoadModule("Adapter/GearAdvisor/Preview"))
     run(tools.."/test_gear_ui.lua")(build, fixture==":sample:", tools)
     local preview = LoadModule("Adapter/GearAdvisor/Preview")
     run(tools.."/test_gear_affixes.lua")(build, LoadModule("Adapter/GearAdvisor/Affixes"), preview)
     run(tools.."/test_gear_rankings.lua")(preview.build(build,{}), LoadModule("Adapter/GearAdvisor/Rankings"))
     run(tools.."/test_equipment.lua")(build)
-    compare(values, capture(), "gear advisor")
+    compare(adjusted, capture(), "gear advisor")
     check("plugin integration")
+    switch(false)
+    runCallback("OnFrame")
+    compare(values, capture(), "restore native calculations")
+    switch(true)
+    runCallback("OnFrame")
+    compare(adjusted,capture(),"re-enable calculation fixes")
+    run(tools.."/test_unique_weapons.lua")(load)
+    check("native weapon rankings")
+    local tested=run(tools.."/test_calc_fixes.lua")(load,switch)
+    output("FIXES", tested, "melee parts, toggle, manual modifiers and upstream fallback")
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end
 for _, key in ipairs(stats) do output(key, values[key]) end

@@ -307,7 +307,9 @@ function View:legend(c,slot)
         local y=174+(i-1)*33
         local hit=row.beforeHit and row.beforeHit>0 and row.afterHit and (row.afterHit/row.beforeHit-1)*100
         c["rank"..i]=label(20,y+5,15,(row.hard and dim or gold)..pos)
-        local name=self:button(c,"unique"..i,53,y,x-69,colorCodes[row.item.rarity]..fit(title(row.item),x-82,19),function()
+        local itemTitle=title(row.item)
+        if row.item:GetPrimarySlot()=="Weapon 1" then itemTitle="["..tr(row.item.type).."] "..itemTitle end
+        local name=self:button(c,"unique"..i,53,y,x-69,colorCodes[row.item.rarity]..fit(itemTitle,x-82,19),function()
             self:inspect(slot,row)
         end)
         Card.attach(name,self.report,slot.entry.name,row)

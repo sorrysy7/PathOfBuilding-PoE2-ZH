@@ -241,6 +241,9 @@ function Affixes.suggest(build,entry,mode,yieldProgress,targetLevel)
         table.insert(result[c.side],{id=c.id,level=c.mod.level,text=caption(c.mod),reason=reason,dps=c.dps,ehp=c.ehp})
     end
     if not result.item then return nil,L("当前物等下未找到有效词缀。","No useful affixes at this item level.") end
+    -- Craft serializes the base before applying local defence modifiers.
+    -- Refresh the final preview's armour lines just as the item list will.
+    if result.item.armourData then result.item.raw=result.item:BuildRaw() end
     local rows=Engine.evaluate(build,{key="rare-target",item=result.item,label=result.item.name},entry.name)
     for _,row in ipairs(rows) do
         if row.slot==entry.name then

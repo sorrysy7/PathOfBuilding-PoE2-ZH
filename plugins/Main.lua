@@ -24,6 +24,8 @@ function ui.attach(app)
     function app:Init()
         init(self)
         ZhCN.init(self.userPath)
+        local ok, input = pcall(function() return LoadModule("ZhCN/TreeInput").attach(self) end)
+        if ok then self.zhTreeInput = input end
         local c=self.controls
         c.applyUpdate,c.checkUpdate=nil,nil
         local anchor={"BOTTOMLEFT",self.anchorMain,"BOTTOMLEFT"}
@@ -38,9 +40,10 @@ function ui.attach(app)
         c.words.tooltipText=function() return ZhCN.updates:summary().."  [Ctrl+U]" end
         self.pluginManager=LoadModule("Adapter/Manager").new(self,self.userPath)
         local manager=self.pluginManager
+        manager:start()
         c.forkLabel=nil
         c.versionLabel.x=144
-        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.3.1").."  /  PoB "..launch.versionNumber
+        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.4.0").."  /  PoB "..launch.versionNumber
         c.plugins=new("ButtonControl"):ButtonControl(anchor,{144,-24,64,20},function()
             return ZhCN.active and "插件" or "Plugins"
         end,function() manager:show() end)
@@ -64,6 +67,7 @@ function ui.attach(app)
         return keyDown(self,key,...)
     end
     function app:Shutdown(...)
+        if self.zhTreeInput then pcall(self.zhTreeInput.detach, self.zhTreeInput) end
         if self.pluginManager then self.pluginManager:shutdown() end
         return shutdown(self,...)
     end

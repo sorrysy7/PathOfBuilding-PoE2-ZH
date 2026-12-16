@@ -1,5 +1,5 @@
 -- API 1 for trusted modules included in the verified application layout.
--- Loading is lazy. Disabling a module invalidates its callbacks immediately.
+-- Tools load on demand. Background plugins start before the first build.
 local Manager = { api = 1 }
 Manager.__index = Manager
 
@@ -17,6 +17,7 @@ local function valid(spec)
         and type(spec.module) == "string" and spec.module:match("^Adapter/[%a%d_]+/Main$")
         and type(spec.version) == "string" and spec.version:match("^%d+%.%d+%.%d+$")
         and type(spec.api) == "number" and type(spec.engines) == "table"
+        and (spec.autoStart == nil or type(spec.autoStart) == "boolean")
         and type(spec.default) == "boolean" and bilingual(spec.title) and bilingual(spec.summary)
 end
 
@@ -93,7 +94,8 @@ function Manager:setEnabled(id, enabled)
     if enabled == e.on then return true end
     if not save(e.path, enabled) then return false end
     e.on, e.failed = enabled, nil
-    if not enabled then self:_stop(e) end
+    if not enabled then self:_stop(e)
+    elseif e.spec.autoStart then self:_start(e) end
     return true
 end
 
@@ -109,9 +111,8 @@ function Manager:_fail(e, err)
     return false
 end
 
-function Manager:open(id)
-    local e = self.byId[id]
-    if not self:enabled(id) or self.app.popups[1] then return false end
+function Manager:_start(e)
+    if not e or not self:enabled(e.spec.id) then return false end
     if not e.instance then
         local ok, instance = pcall(LoadModule, e.spec.module)
         if not ok then return self:_fail(e, instance) end
@@ -124,7 +125,18 @@ function Manager:open(id)
             if not started then return self:_fail(e, err) end
         end
     end
-    if not e.instance then return false end
+    return e.instance ~= nil
+end
+
+function Manager:start()
+    for _, e in ipairs(self.entries) do
+        if e.spec.autoStart then self:_start(e) end
+    end
+end
+
+function Manager:open(id)
+    local e = self.byId[id]
+    if self.app.popups[1] or not self:_start(e) then return false end
     local ok, err = pcall(e.instance.open, e.instance)
     if not ok then return self:_fail(e, err) end
     return self:enabled(id)

@@ -1,4 +1,4 @@
-PoB2-ZH • 简体中文社区版 1.3.1 · PoB2 0.26.0
+PoB2-ZH • 简体中文社区版 1.4.0 · PoB2 0.26.0
 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -15,7 +15,9 @@ Path of Building Community for PoE2 v0.26.0, Copyright (c) 2016 David Gowor.
 https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5
 See licenses/PathOfBuilding-PoE2.md for original notices. The local Lua adapters in
 plugins/ and overlay/ZhCN/ provide rendering, controls, search, update and sign-in changes.
-The plugin manager and gear advisor are local extensions. The build calculator remains upstream code. The Windows executable is unmodified.
+The plugin manager, gear advisor and optional calculation fixes are local extensions.
+The calculation plugin restores missing melee flags on selected skill parts at runtime.
+The original calculator files and Windows executable are unmodified.
 
 感谢 Steven Schmid 和 SimpleGraphic 贡献者带来的 Mac 移植。
 PathOfBuilding-Mac mac-v0.1.4, Copyright (c) 2026 Steven Schmid.

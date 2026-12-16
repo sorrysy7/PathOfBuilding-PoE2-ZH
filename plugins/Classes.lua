@@ -45,8 +45,8 @@ end)
 adapt("EditControl", function(replace)
     -- User input, selections and cursor offsets are measured as typed.
     -- Inactive gem names, hints and prompts still use the translation layer.
-    replace('DrawStringWidth(textHeight, self.font, self.buf) + 2, width - 18',
-            'ZhCN.originalWidth(textHeight, self.font, self.buf) + 2, width - 18')
+    replace('DrawStringWidth(textHeight, self.font, self.buf) + 2, width',
+            'ZhCN.originalWidth(textHeight, self.font, self.buf) + 2, width', 2)
     replace('local caretX = DrawStringWidth(', 'local caretX = ZhCN.originalWidth(', 2)
     local inactive = '(-self.controls.scrollBarH.offset, -self.controls.scrollBarV.offset, "LEFT", textHeight, self.font, '
     replace('DrawString' .. inactive .. 'string.rep', 'ZhCN.originalDraw' .. inactive .. 'string.rep')
@@ -73,6 +73,16 @@ adapt("EditControl", function(replace)
             ]] .. back)
     replace(forward, [[while self.caret+len <= #self.buf and self.buf:byte(self.caret+len)>=128 and self.buf:byte(self.caret+len)<192 do len=len+1 end
             ]] .. forward)
+    local focus = 'function EditClass:OnFocusGained()'
+    replace(focus, focus .. [[
+
+    if main.mode == "BUILD" and not main.zhTreeInput and not self.zhPasteHint and ZhCN.active then
+        local tab = main.modes.BUILD.treeTab
+        if tab and tab.controls.treeSearch == self then
+            self.zhPasteHint = true
+            table.insert(main.toastMessages, "中文输入提示\n当前环境可用 Ctrl+V 或右键粘贴中文搜索。")
+        end
+    end]])
 end)
 
 adapt("GemSelectControl", function(replace)
@@ -94,13 +104,83 @@ end)
 adapt("PassiveTreeView", function(replace)
     replace('if self.searchStrCached ~= self.searchStr then',
             'if self.searchStrCached ~= self.searchStr or self.zhGeneration ~= ZhCN.generation then\n\t\tself.zhGeneration = ZhCN.generation')
+    -- Normalize common IME punctuation only for matching. Keep the exact
+    -- edit buffer and support the original Lua pattern syntax.
+    replace("search = search:lower()", [[search = search:lower():gsub("　"," "):gsub("％","%%")]])
+    replace("return searchWords", [[for i,term in ipairs(searchWords) do
+                if term:match("%d%%$") then searchWords[i] = term .. "%" end
+            end
+            return searchWords]])
+    replace('local function search(haystack, need)', [[local bilingual = self.searchStr:find("[\128-\255]") and self.searchStr:find("%a")
+    local function search(haystack, need, english)]])
+    replace('if haystack:matchOrPattern(need[i]) then',
+            'if haystack:matchOrPattern(need[i]) or english and english:matchOrPattern(need[i]) then')
     for _, field in ipairs({"node.dn", "line", "node.type", "node.unlockConstraint.ascendancy"}) do
         replace("PCall(search, " .. field .. ":lower(), needMatches)",
-                "PCall(search, ZhCN.search(" .. field .. ", self.searchStr), needMatches)")
+                "PCall(search, ZhCN.search(" .. field .. ", self.searchStr), needMatches, bilingual and " .. field .. ":lower())")
     end
 end)
 
 adapt("ItemDBControl", function(replace)
+    replace('local ItemDBClass = newClass("ItemDBControl", "ListControl")', [[
+local ItemDBClass = newClass("ItemDBControl", "ListControl")
+local weaponRules = LoadModule("Adapter/WeaponRules")]])
+    -- "Weapon 2" normally contains shields and quivers only. Include actual
+    -- off-hand weapons when ranking for this hand, subject to the checks below.
+    replace('local primarySlot = item:GetPrimarySlot()', [[local primarySlot = item:GetPrimarySlot()
+        if (primarySlot == "Weapon 1" or primarySlot == "Focus") and self.slotList[self.controls.slot.selIndex] == "Weapon 2"
+                and weaponRules.filtering(self) then primarySlot = "Weapon 2" end]])
+    replace('function ItemDBClass:ListBuilder()', [[function ItemDBClass:ListBuilder()
+    local checkWeapons = weaponRules.filtering(self)
+    local excluded = 0
+    local checkedAt = GetTime()
+    self.zhHands = {}]])
+    replace('t_insert(list, item)', [[local hands
+            if checkWeapons and weaponRules.handItem(item) then
+                hands = weaponRules.hands(self,item)
+                self.zhHands[item] = hands
+                if GetTime() - checkedAt > 50 then
+                    self.defaultText = ZhCN.active and "^7正在检查武器类型…" or "^7Checking weapons..."
+                    coroutine.yield()
+                    checkedAt = GetTime()
+                end
+            end
+            if not hands or next(hands) then
+                t_insert(list, item)
+            else
+                excluded = excluded + 1
+            end]])
+    replace('if self.itemsTab:IsItemValidForSlot(item, slotName) and not slot.inactive',
+            [[if (not self.zhHands[item] or self.zhHands[item][baseWeaponSlotName(slotName)])
+                    and self.itemsTab:IsItemValidForSlot(item, slotName) and not slot.inactive]])
+    -- Ctrl-click normally equips a weapon in the main hand, even for a
+    -- recommendation evaluated only in the off hand. Keep Ctrl+Shift when legal.
+    local primary = 'local slotName = newItem:GetPrimarySlot()'
+    replace(primary, primary .. [[
+
+        local hands = self.zhHands and self.zhHands[item]
+        if hands and slotName == "Focus" then slotName = "Weapon 2" end]])
+    local equip = 'self.itemsTab.slots[slotName]:SetSelItemId(newItem.id)'
+    replace(equip, [[if hands then
+                local hand = IsKeyDown("SHIFT") and "Weapon 2" or "Weapon 1"
+                local env = self.itemsTab.build.calcsTab.mainEnv
+                slotName = weaponSetSlotName(hands[hand] and hand or next(hands), env and env.weaponSet or self.itemsTab.activeItemSet.weaponSet)
+            end
+            ]] .. equip)
+    local noMatch = 'self.defaultText = "^7No items found that match those filters."'
+    replace(noMatch, noMatch .. [[
+
+    if #list == 0 and excluded > 0 then
+        local hint = weaponRules.skillHint(self.itemsTab.build)
+        self.defaultText = "^7" .. (hint and hint .. "\n" or "") .. (ZhCN.active
+            and "所选栏位没有适用的传奇武器。\n按名称排序并选不限需求可浏览武器库。"
+            or "No compatible unique weapon for this slot.\nBrowse by name with any requirements.")
+    end]])
+    replace('return colorCodes[item.rarity] .. item.name', [[
+        if self.dbType == "UNIQUE" and weaponRules.handItem(item) then
+            return "^8[" .. weaponRules.label(item,self.zhHands and self.zhHands[item]) .. "]  " .. colorCodes[item.rarity] .. item.name
+        end
+        return colorCodes[item.rarity] .. item.name]])
     for _, field in ipairs({"item.name", "line.line", "mod.name"}) do
         replace("PCall(string.matchOrPattern, " .. field .. ":lower(), searchStr)",
                 "PCall(string.matchOrPattern, ZhCN.search(" .. field .. ", searchStr), searchStr)",

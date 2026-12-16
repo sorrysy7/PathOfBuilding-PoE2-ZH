@@ -1,4 +1,8 @@
 -- Run from the repository root with Lua 5.1 or LuaJIT. No PoB profile needed.
+function LoadModule(name)
+    assert(name=="Adapter/WeaponRules")
+    return dofile("plugins/WeaponRules.lua")
+end
 local Engine = dofile("plugins/GearAdvisor/Engine.lua")
 local function item(kind, name)
     return { type = kind, name = name, base = { type = kind } }

@@ -172,6 +172,8 @@ def compare(base, candidate, pin, expected=None):
         "计算与词缀解析": sorted(p for p in changes if SOURCE.fullmatch(p) and
                           p.startswith(("Modules/Calc", "Modules/Mod", "Modules/ItemTools",
                                         "Modules/Data", "Modules/StatDescriber", "Classes/Mod"))),
+        "复查计算修复插件的技能数据": sorted(p for p in changes if
+                         re.fullmatch(r"Data/Skills/[A-Za-z0-9_]+\.lua", p) or p in ("Data/Gems.lua", "Data/Global.lua")),
         "数据和天赋树": sum(p.startswith(("Data/", "TreeData/")) for p in changes),
         "原生运行库或程序": sum(p.lower().endswith((".exe", ".dll")) for p in changes),
         "所有改动文件（含增删）": len(changes),

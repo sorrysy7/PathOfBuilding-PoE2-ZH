@@ -49,6 +49,7 @@ class UpstreamTests(unittest.TestCase):
 
     def test_change_review_only(self):
         self.files.update({"Launch.lua": "different()", "Modules/CalcOffence.lua": "return 2",
+                           "Data/Skills/act_str.lua": "return {}",
                            "Classes/Tooltip.lua": 'label = "New Label"',
                            "Data/Gems.lua": 'name = "An Example"\nicon = "Ignored Art"',
                            "Modules/CalcNew.lua": 'error("Never executed")'})
@@ -61,6 +62,7 @@ class UpstreamTests(unittest.TestCase):
         self.assertIn("Launch.lua", summary)
         self.assertIn("Modules/CalcOffence.lua", summary)
         self.assertIn("Modules/CalcNew.lua", summary)
+        self.assertIn("Data/Skills/act_str.lua", summary)
         self.assertTrue({"New Label", "An Example"} <= result[4])
         self.assertNotIn("Ignored Art", result[4])
         self.assertNotIn("New Label", summary)

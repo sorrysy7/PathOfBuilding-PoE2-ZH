@@ -4,7 +4,7 @@
 return {
     {
         id = "gear-advisor",
-        version = "2.2.1",
+        version = "2.2.2",
         api = 1,
         engines = { ["0.26.0"] = true },
         module = "Adapter/GearAdvisor/Main",
@@ -13,6 +13,20 @@ return {
         summary = {
             "按低分优先查看现装、各部位传奇榜和稀有装备六词缀建议。",
             "Rate your gear, rank uniques and plan rare affixes by slot.",
+        },
+    },
+    {
+        id = "calc-fixes",
+        version = "1.0.0",
+        api = 1,
+        engines = { ["0.26.0"] = true },
+        module = "Adapter/CalcFixes/Main",
+        default = true,
+        autoStart = true,
+        title = { "计算修复", "Calculation fixes" },
+        summary = {
+            "补齐剔骨等技能缺失的近战判定。打开可查看生效范围。",
+            "Restore missing melee flags. Open to review affected skills.",
         },
     },
 }

@@ -1,8 +1,9 @@
 -- From the repository root: luajit tools/test_plugin_manager.lua
 -- Uses in-memory profiles. No installed plugins, builds or preferences are touched.
 local Manager = dofile("plugins/Manager.lua")
-local catalog = dofile("plugins/Catalog.lua")
-local gear = catalog[1]
+local bundled = dofile("plugins/Catalog.lua")
+local gear = bundled[1]
+local catalog = {gear}
 assert(gear.id == "gear-advisor" and gear.module == "Adapter/GearAdvisor/Main")
 local function plugin(id, module)
     local spec = {}
@@ -125,4 +126,25 @@ assert(ticks == 1 and otherTicks == 3)
 m:shutdown()
 files["profile1/PoB2-plugin-gear-advisor.txt"] = "on\nmalformed"
 assert(not Manager.new(app, "profile1"):enabled(gear.id))
+local bg=bundled[2]
+assert(bg.id=="calc-fixes" and bg.autoStart and bg.default)
+catalog={gear,bg}
+local starts,stops=0,0
+local loadModule=LoadModule
+function LoadModule(name)
+    if name~=bg.module then return loadModule(name) end
+    return {init=function() starts=starts+1 end, shutdown=function() stops=stops+1 end, open=function() end}
+end
+local active=Manager.new(app,"profile3")
+active:start()
+active:start()
+assert(starts==1 and not active.byId[gear.id].instance)
+local page=active:show()
+page.controls.toggle2.click()
+assert(stops==1 and not Manager.new(app,"profile3"):enabled(bg.id))
+page.controls.toggle2.click()
+assert(starts==2 and active.byId[bg.id].instance)
+app:ClosePopup()
+active:shutdown()
+assert(stops==2)
 print("PASS: plugin catalog, profile switches, menu, failure isolation, retry and shutdown")
