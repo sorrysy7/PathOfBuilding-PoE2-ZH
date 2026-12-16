@@ -132,12 +132,14 @@ def main():
                                     timeout=420)
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
             for line in result.stdout.splitlines():
-                if line.startswith(("SCAN\t", "FIXES\t")):
+                if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t")):
                     print(line)
             if mode == "localized":
                 require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")
                 require("FIXES\t" in result.stdout, "未完成近战计算插件测试")
-                print("PASS: plugins, gear advisor, native rankings and tree input")
+                require("TREE\t" in result.stdout, "未完成全树原版对照")
+                require("GAINS\t" in result.stdout, "未完成条件天赋回归")
+                print("PASS: plugins, gear advisor, native rankings and Chinese search")
             print(result.stdout.strip().splitlines()[-1])
 
 

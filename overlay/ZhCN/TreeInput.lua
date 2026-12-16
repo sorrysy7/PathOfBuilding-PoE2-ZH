@@ -40,9 +40,13 @@ local function connect(onCommit)
     end
 end
 
-local function treeFocused(app)
+local function searchFocused(app)
     if app.mode ~= "BUILD" or app.popups[1] then return false end
     local build = app.modes and app.modes.BUILD
+    if build and build.viewMode == "CONFIG" then
+        local field = build.configTab and build.configTab.controls.search
+        return field and field.hasFocus
+    end
     local tab = build and build.viewMode == "TREE" and build.treeTab
     return tab and tab.controls.treeSearch and tab.controls.treeSearch.hasFocus
 end
@@ -54,7 +58,7 @@ function Input.attach(app, subscribe)
         -- Every committed character (including a literal '?') supersedes
         -- any previous one, even if the host consumed the previous event.
         pending = active and code >= 0x100 and code <= 0x10FFFF and
-            (code < 0xD800 or code > 0xDFFF) and treeFocused(app) and code or nil
+            (code < 0xD800 or code > 0xDFFF) and searchFocused(app) and code or nil
     end)
     if not ok or not disconnect then return end
 
@@ -62,7 +66,7 @@ function Input.attach(app, subscribe)
     local function receive(self, key, ...)
         local code = pending
         pending = nil
-        if code and key == "?" and treeFocused(self) then key = utf8.char(code) end
+        if code and key == "?" and searchFocused(self) then key = utf8.char(code) end
         return original(self, key, ...)
     end
     app.OnChar = receive

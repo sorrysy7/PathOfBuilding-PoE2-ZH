@@ -72,6 +72,21 @@ return function(build)
     notify(nil,0x7838,0)
     main:OnChar("?")
     assert(table.remove(main.inputEvents).key == "?", "Inactive search consumed a character")
+    local config=build.configTab
+    local search=config.controls.search
+    local oldConfigFocus, oldQuery=config.selControl, search.buf
+    build.viewMode="CONFIG"
+    config:SelectControl(search)
+    search:SetText("",true)
+    commit(0x72C2)
+    commit(0x6012)
+    commit(0x7403)
+    runCallback("OnFrame")
+    assert(search.buf=="狂怒球" and config.varControls.useFrenzyCharges:IsShown())
+    assert(not config.varControls.usePowerCharges:IsShown())
+    config:SelectControl(oldConfigFocus)
+    search:SetText(oldQuery,true)
+    build.viewMode="TREE"
     bridge:detach()
     bridge:detach()
     assert(detached and main.OnChar == oldOnChar)

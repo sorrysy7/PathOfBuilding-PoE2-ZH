@@ -153,6 +153,19 @@ compare(values, capture(), "in-memory XML roundtrip")
 local version = assert(launch.versionNumber)
 assert(version:match("^%d+%.%d+%.%d+"), "Missing engine version")
 local header = version .. "\t" .. require("sha2").sha256(xml) .. "\n"
+if tools then
+    local audit=run(tools.."/scan_passives.lua")(main.tree[latestTreeVersion])
+    local path=profile.."/tree-reference.tsv"
+    if mode=="original" then
+        local f=assert(open(path,"wb"))
+        assert(f:write(audit.reference))
+        assert(f:close())
+    else
+        local fixed=audit.compare(assert(read(path)))
+        output("TREE",audit.nodes,audit.variants,audit.stats,audit.legion,fixed)
+        assert(fixed>=main.zhGains.count)
+    end
+end
 if mode == "original" then
     local f = assert(open(metricsFile, "wb"), "Cannot create parity reference")
     assert(f:write(header))
@@ -191,6 +204,10 @@ if mode == "localized" and tools then
     check("native weapon rankings")
     local tested=run(tools.."/test_calc_fixes.lua")(load,switch)
     output("FIXES", tested, "melee parts, toggle, manual modifiers and upstream fallback")
+    local gains=run(tools.."/test_conditional_gains.lua")(load,switch)
+    run(tools.."/test_passive_conditions.lua")(load,switch)
+    check("conditional passive gains")
+    output("GAINS", gains, "conditional passives, skill restrictions and config roundtrip")
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end
 for _, key in ipairs(stats) do output(key, values[key]) end

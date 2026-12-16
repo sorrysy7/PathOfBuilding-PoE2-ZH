@@ -1,6 +1,6 @@
 #@ SimpleGraphic
 -- Entry for the disposable runtime only. The upstream core is immutable.
--- Compile the 14 local adapters first. Reject an incompatible module before
+-- Compile the local adapters first. Reject an incompatible module before
 -- exposing the user's profile or starting any version-specific callbacks.
 local originalLoad, originalProtected = LoadModule, PLoadModule
 local adapters = originalLoad("Adapter/Classes")

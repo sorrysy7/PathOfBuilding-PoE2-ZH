@@ -42,6 +42,35 @@ adapt("ButtonControl", function(replace)
             'ZhCN.button(x + width / 2, y + 2 - overSize, height - 4 + overSize * 2, width - 3, label)')
 end)
 
+-- Wait until the upstream parser has tried the full multi-line description.
+-- A recognised or intentionally empty native entry always takes precedence.
+adapt("PassiveTree", function(replace)
+    local marker = 'if not list then\n\t\t\t-- Parser had no idea how to read this modifier'
+    replace(marker, [[local fallback = modLib.zhPassives and modLib.zhPassives.lines[line]
+        if fallback and (not list or extra) then
+            list, extra = copyTable(fallback), nil
+        end
+        ]] .. marker)
+end)
+
+adapt("ConfigTab", function(replace)
+    local init = 'self.modList = modList'
+    replace(init, init .. [[
+    if modLib.zhPassives and modLib.zhPassives.enabled then
+        modList:NewMod("Condition:ZhConditionalGains","FLAG",true,"Config")
+    end]])
+
+    replace('local function searchMatch(varData)', [[local function searchMatch(varData)
+        if varData.zhGains and not varData.zhGains.enabled then return false end
+        local filter = self.controls.search.buf
+        if filter == "条件天赋" or filter:lower() == "passive conditions" then
+            local state = modLib.zhPassives
+            return state and state.match(self,varData) or false
+        end]])
+    replace('local label = StripEscapes(varData.label or ""):lower()',
+            'local label = ZhCN.search(StripEscapes(varData.label or ""), searchStr)')
+end)
+
 adapt("EditControl", function(replace)
     -- User input, selections and cursor offsets are measured as typed.
     -- Inactive gem names, hints and prompts still use the translation layer.

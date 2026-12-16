@@ -17,6 +17,15 @@ self.userPath = assert(os.getenv("POB2_PROFILE"),"Use the PoB2-ZH launcher").."/
     ]])
     swap("self.lastToken = node.attrib.lastToken","for _, child in ipairs(node) do\n\t\t\t\t\tif child.elem == \"Account\"","")
     swap(", lastToken = self.lastToken", "for accountName, account in pairs(self.gameAccounts) do"," } }\n\t")
+    -- Cached unsupported modifiers must be handled before the first passive tree.
+    local anchor = 'self:LoadTree(latestTreeVersion)'
+    local pos = find(anchor)
+    source = source:sub(1,pos-1)..[[
+    local okGains, gains = pcall(function()
+        return LoadModule("Adapter/CalcFixes/ConditionalGains").install(launch.versionNumber)
+    end)
+    if okGains then self.zhGains = gains else self.zhGainsFailed = true end
+    ]]..source:sub(pos)
     return source
 end
 function ui.attach(app)
@@ -43,7 +52,7 @@ function ui.attach(app)
         manager:start()
         c.forkLabel=nil
         c.versionLabel.x=144
-        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.4.0").."  /  PoB "..launch.versionNumber
+        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.6.0").."  /  PoB "..launch.versionNumber
         c.plugins=new("ButtonControl"):ButtonControl(anchor,{144,-24,64,20},function()
             return ZhCN.active and "插件" or "Plugins"
         end,function() manager:show() end)

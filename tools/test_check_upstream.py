@@ -20,6 +20,10 @@ def archive(path, version, **entries):
 
 
 class UpstreamTests(unittest.TestCase):
+    def test_project_pins_the_native_modifier_cache(self):
+        _, spec = check.config(Path(__file__).resolve().parents[1] / "compatibility.json")
+        self.assertIn("Data/ModCache.lua", spec["files"])
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

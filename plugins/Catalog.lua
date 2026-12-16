@@ -17,7 +17,7 @@ return {
     },
     {
         id = "calc-fixes",
-        version = "1.0.0",
+        version = "1.2.0",
         api = 1,
         engines = { ["0.26.0"] = true },
         module = "Adapter/CalcFixes/Main",
@@ -25,8 +25,8 @@ return {
         autoStart = true,
         title = { "计算修复", "Calculation fixes" },
         summary = {
-            "补齐剔骨等技能缺失的近战判定。打开可查看生效范围。",
-            "Restore missing melee flags. Open to review affected skills.",
+            "补齐近战判定，按战斗配置计算条件天赋。",
+            "Melee flags and conditional passives for combat scenarios.",
         },
     },
 }

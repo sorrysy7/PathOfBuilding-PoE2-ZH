@@ -109,7 +109,8 @@ func TestLocalPortable(t *testing.T) {
 	for _, name := range []string{
 		core + "Path of Building-PoE2.exe", "PoB2-ZH.exe", core + "LICENSE.md", core + "Data/QueryMods.lua",
 		plug + "ZhCN/Dict.lua", plug + "Adapter/Classes.lua", plug + "Adapter/Manager.lua", plug + "Adapter/Catalog.lua", plug + "Adapter/WeaponRules.lua",
-		plug + "Adapter/CalcFixes/Main.lua", plug + "Adapter/CalcFixes/Rules.lua", plug + "ZhCN/TreeInput.lua",
+		plug + "Adapter/CalcFixes/Main.lua", plug + "Adapter/CalcFixes/Rules.lua", plug + "Adapter/CalcFixes/ConditionalGains.lua",
+		plug + "Adapter/CalcFixes/Passives.lua", plug + "Adapter/CalcFixes/PassiveOptions.lua", plug + "ZhCN/TreeInput.lua",
 		plug + "Adapter/GearAdvisor/Main.lua", plug + "Adapter/GearAdvisor/Session.lua",
 		plug + "Adapter/GearAdvisor/Engine.lua", plug + "Adapter/GearAdvisor/Preview.lua",
 		plug + "Adapter/GearAdvisor/Affixes.lua", plug + "Adapter/GearAdvisor/Report.lua",

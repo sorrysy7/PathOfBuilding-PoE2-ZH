@@ -44,7 +44,7 @@ def config(path):
     require(table["schema"] == 1 and VERSION.fullmatch(version) and selected["status"] == "stable",
             "未找到可用的基准版本")
     require(DIGEST.fullmatch(selected["sha256"]) and selected["files"] and
-            all(SOURCE.fullmatch(k) and DIGEST.fullmatch(v) for k, v in selected["files"].items()),
+            all((SOURCE.fullmatch(k) or k == "Data/ModCache.lua") and DIGEST.fullmatch(v) for k, v in selected["files"].items()),
             "基准摘要或适配清单无效")
     return version, selected
 
@@ -169,7 +169,7 @@ def compare(base, candidate, pin, expected=None):
     groups = {
         "插件适配文件": sorted(changes.intersection(selected["files"])),
         "启动、更新与主界面": sorted(changes & ENTRY),
-        "计算与词缀解析": sorted(p for p in changes if SOURCE.fullmatch(p) and
+        "计算与词缀解析": sorted(p for p in changes if p == "Data/ModCache.lua" or SOURCE.fullmatch(p) and
                           p.startswith(("Modules/Calc", "Modules/Mod", "Modules/ItemTools",
                                         "Modules/Data", "Modules/StatDescriber", "Classes/Mod"))),
         "复查计算修复插件的技能数据": sorted(p for p in changes if
