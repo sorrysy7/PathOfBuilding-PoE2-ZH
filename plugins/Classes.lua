@@ -352,4 +352,92 @@ end
 ]])
 end)
 
+-- A conditional passive can itself connect its prerequisites. In 0.26.0
+-- registering refund dependencies before checking reachability disconnects
+-- the whole branch when the player refunds the longer route around it.
+adapt("PassiveSpec", function(replace)
+    local start="function PassiveSpecClass:BuildAllDependsAndPaths()"
+    replace(start,start..[[
+    local planner = modLib and modLib.zhTree
+    local active = planner and planner.enabled and self.treeVersion == "1_0"
+    if active then planner.validate(self) end
+    ]])
+    local early="if node.unlockConstraint then\n\t\t\tfor _, nodeId in ipairs(node.unlockConstraint.nodes) do\n\t\t\t\tif self.nodes[nodeId] then\n\t\t\t\t\tt_insert(self.nodes[nodeId].depends, node)"
+    replace(early, "if not active and "..early:sub(4))
+    local done="-- All other dependencies resolved"
+    replace(done, "if active then if planner.validate(self) then return self:BuildAllDependsAndPaths() end planner.dependencies(self) end\n\t"..done)
+    local alloc="function PassiveSpecClass:AllocNode(node, altPath)"
+    replace(alloc,alloc..[[
+    local planner = modLib and modLib.zhTree
+    if planner and planner.enabled and (planner.lock(self,node,self.allocMode) or planner.assignMastery(self,node)) then return end
+    ]])
+    local count="if node.allocMode == 1 then"
+    replace(count,[[
+        if modLib and modLib.zhTree and modLib.zhTree.enabled and modLib.zhTree.mastery(self,node) then
+            -- One free weapon mastery per set, excluded from spent points.
+        else]]..count)
+    local path="-- Allocate all nodes along the path"
+    replace(path,[[
+    if planner and planner.enabled then
+        for _, step in ipairs(path) do
+            if planner.lock(self,step,self.allocMode) then return end
+        end
+    end
+    ]]..path)
+end)
+
+adapt("CalcsTab", function(replace)
+    local block="if not hiddenByLockedAscendancyNode then"
+    replace(block,[[
+            local planner=modLib and modLib.zhTree
+            if planner and planner.enabled and not planner.reportable(self.build,node) then
+                hiddenByLockedAscendancyNode=true
+            end
+            ]]..block)
+end)
+
+adapt("TreeTab", function(replace)
+    local draw="function TreeTabClass:Draw(viewPort, inputEvents)"
+    replace(draw,draw..[[
+    local planner=modLib and modLib.zhTree
+    local top=0
+    if planner and planner.enabled and self.build.spec.treeVersion=="1_0" then
+        top=planner:toolbar(self,viewPort)
+    end
+    ]])
+    local paint="self:DrawControls(viewPort)"
+    replace(paint,[[
+    if top>0 then
+        SetDrawColor(0.048,0.055,0.067,1)
+        DrawImage(nil,viewPort.x,viewPort.y,viewPort.width,top)
+        SetDrawColor(0.32,0.29,0.24,1)
+        DrawImage(nil,viewPort.x,viewPort.y+top-1,viewPort.width,1)
+        SetDrawColor(1,1,1,1)
+    end
+    ]]..paint)
+    local jump="if self.jumpToNode then"
+    replace(jump,[[
+    treeViewPort.y=treeViewPort.y+top
+    treeViewPort.height=math.max(treeViewPort.height-top,1)
+    ]]..jump)
+    local report="function TreeTabClass:IsPowerReportNode(node)"
+    replace(report,report..[[
+    local planner=modLib and modLib.zhTree
+    if planner and planner.enabled and not planner.reportable(self.build,node) then return false end
+    ]])
+end)
+
+-- Resolve the transforms after the signed loader has taken over. The 1.7
+-- launcher precompiles Classes.lua before it installs the module dispatch.
+local translatedView = adapters["Classes/PassiveTreeView"]
+adapters["Classes/PassiveTreeView"] = function(source)
+    local body=translatedView(source)
+    return ("local body=%q\n"):format(body)..[[
+        body=LoadModule("Adapter/CalcFixes/HiddenView")(body)
+        local wt=LoadModule("Adapter/CalcFixes/WeaponTrees")
+        body=wt.transform(body)
+        return assert(loadstring(body,"@Classes/PassiveTreeView.lua"))()
+    ]]
+end
+
 return adapters

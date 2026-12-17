@@ -140,6 +140,7 @@ local function switch(on,id)
 end
 if mode=="localized" then
     assert(main.pluginManager.byId["calc-fixes"].instance,"Calculation fixes failed to start")
+    if main.pluginManager.byId["tree-planner"] then switch(false,"tree-planner") end
     switch(false)
 elseif tools then
     local audit=run(tools.."/scan_skill_flags.lua")(data,SkillType)
@@ -225,6 +226,17 @@ if mode == "localized" and tools then
     run(tools.."/test_passive_conditions.lua")(load,switch)
     check("conditional passive gains")
     output("GAINS", gains, "conditional passives, skill restrictions and config roundtrip")
+    if main.pluginManager.byId["tree-planner"] then
+        switch(true,"tree-planner")
+        assert(modLib.zhTree and modLib.zhTree.enabled,"Passive planner not active")
+        run(tools.."/test_bridge.lua")(load,output)
+        run(tools.."/test_hidden_view.lua")(load,output)
+        output("SETS",run(tools.."/test_weapon_trees.lua")(load))
+        switch(false,"tree-planner")
+        assert(not modLib.zhTree and not modLib.zhWeaponTrees)
+        switch(true,"tree-planner")
+        check("passive planner")
+    end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end
 for _, key in ipairs(stats) do output(key, values[key]) end

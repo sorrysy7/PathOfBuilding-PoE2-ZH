@@ -29,4 +29,18 @@ return {
             "Melee flags and conditional passives for combat scenarios.",
         },
     },
+    {
+        id = "tree-planner",
+        version = "1.0.0",
+        api = 1,
+        engines = { ["0.26.0"] = true },
+        module = "Adapter/CalcFixes/TreeMain",
+        default = true,
+        autoStart = true,
+        title = { "天赋规划", "Passive planner" },
+        summary = {
+            "按武器组加点、比较伤害与生存，查看隐藏天赋和解锁条件。",
+            "Compare weapon sets, edit passives and reveal locked nodes.",
+        },
+    },
 }

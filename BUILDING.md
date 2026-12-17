@@ -60,9 +60,15 @@ python3 -B tools/publish_plugins.py --revision 1 --publish
 
 维护者的 Ed25519 私钥保存在本机 `~/.config/PoB2-ZH/plugin-signing.key`，需要单独安全备份。不要放入仓库、安装包、日志或 Actions。公钥在 `internal/pluginpack/release.pub`。仅在首次建立独立发行通道时使用空白公钥文件和 `go run ./cmd/pluginpack keygen`。更换或丢失密钥需要分发带新公钥的启动器。签名可验证包的来源，不能替代代码审查，Lua 代码与应用具有相同权限。
 
-[允许更新的文件](internal/pluginpack/pack.go) 覆盖两项功能插件、公共适配器与部分中文显示模块。每个修订包含一份完整快照。保持 compatibility.json 不变，调整插件版本只修改 plugins/Catalog.lua。改动原版、启动器、更新逻辑、资源或允许范围需要新安装器。兼容清单的原始字节摘要、原版、主程序版本和 ABI 必须完全匹配。新通道应更换主程序版本。
+[允许更新的文件](internal/pluginpack/pack.go) 覆盖计算修复、装备升级顾问、天赋规划、公共适配器与部分中文显示模块。每个修订包含一份完整快照。保持 compatibility.json 不变，调整插件版本只修改 plugins/Catalog.lua。改动原版、启动器、更新逻辑、资源或允许范围需要新安装器。兼容清单的原始字节摘要、原版、主程序版本和 ABI 必须完全匹配。新通道应更换主程序版本。
 
 只在启动时载入验签过的快照，不修改 Core、安装目录、整版运行槽或存档。启动器按兼容清单分隔活动版、前一版和候选包。试载前记录状态，主界面及插件检查通过后才确认。试载中断或失败后恢复原插件并暂停自动更新。紧急撤回请用更高修订重新签发已验证的代码，客户端不会接受旧修订或同号不同内容。关闭应用前可取消待应用更新。
+
+### 1.7.0 上验证天赋插件 r2
+
+天赋规划有独立的 F8 开关。模块位于已签名范围内的 `plugins/CalcFixes/TreeMain.lua`、`WeaponTrees.lua` 和 `HiddenView.lua`，沿用 1.7.0 的模块加载器。保留 0.26.0 的原始节点和 XML 格式。只在 1.0 树启用修复。连接检查先验证同组前置，再检查是否能抵达起点，最后登记退款依赖。此前的顺序会把中心点排除在可用路线外。
+
+本地测试旧启动器时可在现有 `tools/test_candidate.py --app` 命令后加 `--plugin-package dist/0.26.0-1.7.0.json`。脚本会先验签，随后向隔离内存快照加入测试标记，分别验证原版、内置版和更新后版本。合成用例在 `tools/test_bridge.lua`、`tools/test_weapon_trees.lua`、`tools/test_hidden_view.lua`。上游更新时请先复核桥接、武器精通计数与可见性规则，勿将 1.0 树限定直接放宽。
 
 ## 添加内置功能插件
 

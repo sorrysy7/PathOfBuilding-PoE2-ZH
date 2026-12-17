@@ -172,6 +172,8 @@ def main():
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
             if phase == "updated":
                 require("PASS\tplugin snapshot" in result.stdout, "插件包未成功激活")
+                for key in ("BRIDGE", "HIDDEN", "SETS"):
+                    require(key+"\t" in result.stdout, "未完成天赋规划回归 " + key)
                 print("PASS: launcher snapshot, startup confirmation and plugin calculation parity")
             for line in result.stdout.splitlines():
                 if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t")):

@@ -14,7 +14,8 @@ end
 local function valid(spec)
     return type(spec) == "table" and type(spec.id) == "string" and #spec.id <= 48
         and spec.id:match("^[a-z][a-z0-9%-]*$")
-        and type(spec.module) == "string" and spec.module:match("^Adapter/[%a%d_]+/Main$")
+        and type(spec.module) == "string" and (spec.module:match("^Adapter/[%a%d_]+/Main$")
+            or spec.id == "tree-planner" and spec.module == "Adapter/CalcFixes/TreeMain")
         and type(spec.version) == "string" and spec.version:match("^%d+%.%d+%.%d+$")
         and type(spec.api) == "number" and type(spec.engines) == "table"
         and (spec.autoStart == nil or type(spec.autoStart) == "boolean")
@@ -95,7 +96,10 @@ function Manager:setEnabled(id, enabled)
     if not save(e.path, enabled) then return false end
     e.on, e.failed = enabled, nil
     if not enabled then self:_stop(e)
-    elseif e.spec.autoStart then self:_start(e) end
+    elseif e.spec.autoStart then
+            self:_start(e)
+            if e.spec.id=="tree-planner" and e.failed then self.invalid=true end
+        end
     return true
 end
 
@@ -130,7 +134,10 @@ end
 
 function Manager:start()
     for _, e in ipairs(self.entries) do
-        if e.spec.autoStart then self:_start(e) end
+        if e.spec.autoStart then
+            self:_start(e)
+            if e.spec.id=="tree-planner" and e.failed then self.invalid=true end
+        end
     end
 end
 
