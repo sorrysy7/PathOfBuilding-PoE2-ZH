@@ -9,6 +9,7 @@ on:
       - '**.go'
       - go.mod
       - go.sum
+      - internal/pluginpack/release.pub
       - lang/**
       - mac/**
       - overlay/**
@@ -40,6 +41,7 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           go version
+          python3 -B -m unittest discover -s tools
           python3 -B tools/package.py
       - name: 独立安装并比较原版与中文插件的合成构筑
         run: python3 -B tools/test_candidate.py

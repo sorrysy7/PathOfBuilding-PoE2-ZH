@@ -1,4 +1,4 @@
-PoB2-ZH • 简体中文社区版 1.6.0 · PoB2 0.26.0
+PoB2-ZH • 简体中文社区版 1.7.0 · PoB2 0.26.0
 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -18,6 +18,7 @@ plugins/ and overlay/ZhCN/ provide rendering, controls, search, update and sign-
 The plugin manager, gear advisor and optional calculation fixes are local extensions.
 The calculation plugin restores missing melee flags on selected skill parts and
 adds conditional passive modifiers and missing helmet defence checks at runtime.
+Signed Lua feature updates can be installed independently of the original engine.
 The original calculator files and Windows executable are unmodified.
 
 感谢 Steven Schmid 和 SimpleGraphic 贡献者带来的 Mac 移植。

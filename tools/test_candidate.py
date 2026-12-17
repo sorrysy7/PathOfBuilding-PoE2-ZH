@@ -5,6 +5,8 @@ Only use a trusted app built locally. No release candidate code is fetched from
 the upstream monitor, and the only build consumed is the synthetic Lua fixture.
 """
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import os
@@ -102,11 +104,45 @@ def stage(resources, tmp):
     return engine
 
 
+def verified_plugins(path):
+    # Verify and decode the very same bytes even if a new package is built
+    # while a local test is running. No update state is read or changed.
+    with TemporaryDirectory(prefix="pob2-plugin-test-") as folder:
+        snapshot = Path(folder)/"candidate.json"
+        with path.open("rb") as stream:
+            body = stream.read(4*1024*1024+1)
+        require(len(body) <= 4*1024*1024, "插件包超过限制")
+        snapshot.write_bytes(body)
+        subprocess.run(["go", "run", "./cmd/pluginpack", "verify", "-in", snapshot], cwd=ROOT, check=True)
+        data = json.loads(gzip.decompress(base64.b64decode(json.loads(body)["payload"], validate=True)))
+        return {name[:-4]: source.encode() for name, source in data["Files"].items()}
+
+
+def plugin_snapshot(runtime, profile, package=None):
+    # Use a marker exclusively in the in-memory update to catch a loader that
+    # silently calls the bundled module. Signing and staging are tested in Go.
+    paths = list((runtime/"Adapter").rglob("*.lua"))
+    paths.extend(runtime/"ZhCN"/(name + ".lua") for name in ("zh", "Rules", "Additional", "Render", "TreeInput"))
+    data = bytearray()
+    files = verified_plugins(package) if package else {
+        path.relative_to(runtime).with_suffix("").as_posix(): path.read_bytes() for path in paths}
+    for name, source in sorted(files.items()):
+        if name in ("Adapter/Main", "Adapter/Catalog", "Adapter/CalcFixes/Main", "Adapter/GearAdvisor/Main"):
+            source = f'POB2_TEST_MARKERS["{name}"] = true\n'.encode() + source
+        data += f"{name} {len(source)}\n".encode() + source
+    session = profile/"plugin-test"
+    session.mkdir()
+    (session/"modules.bin").write_bytes(data)
+    return dict(POB2_SESSION=str(session), POB2_MODULE_HASH=hashlib.sha256(data).hexdigest(),
+                POB2_ADDONS="1", POB2_TEST_PLUGINS="1")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用")
     parser.add_argument("--headless-src", type=Path, help="读取指定上游 src 的固定测试文件")
     parser.add_argument("--fixture", type=Path, help="可选的本机 XML，只读测试，不上传或输出角色数据")
+    parser.add_argument("--plugin-package", type=Path, help="对旧启动器验证本地已签名的插件更新包")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pob2-candidate-") as root:
         tmp = Path(root).resolve()
@@ -121,18 +157,24 @@ def main():
         subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
                         "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
                         "-o", runner], check=True, cwd=tmp, env=env)
-        for test in ("test_plugin_manager.lua", "test_gear_engine.lua"):
+        for test in ("test_plugin_manager.lua", "test_gear_engine.lua", "test_plugin_panel.lua"):
             subprocess.run([runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
         env.update(PARITY_XML=str(args.fixture.resolve()) if args.fixture else ":sample:",
                    POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile),
                    POB2_HEADLESS_SRC=str(tmp/"stubs"), POB2_NATIVE_PATH=str(native/"?.dylib"))
-        for mode in ("original", "localized"):
+        for phase in ("original", "localized", "updated"):
+            mode = "localized" if phase == "updated" else phase
+            if phase == "updated":
+                env.update(plugin_snapshot(tmp/mode, profile, args.plugin_package))
             result = subprocess.run([runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
                                     env=dict(env, PARITY_MODE=mode), text=True, stdout=subprocess.PIPE,
                                     timeout=420)
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
+            if phase == "updated":
+                require("PASS\tplugin snapshot" in result.stdout, "插件包未成功激活")
+                print("PASS: launcher snapshot, startup confirmation and plugin calculation parity")
             for line in result.stdout.splitlines():
-                if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t")):
+                if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t")):
                     print(line)
             if mode == "localized":
                 require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")

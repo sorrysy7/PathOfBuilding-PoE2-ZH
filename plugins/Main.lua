@@ -34,7 +34,7 @@ function ui.attach(app)
         init(self)
         ZhCN.init(self.userPath)
         local ok, input = pcall(function() return LoadModule("ZhCN/TreeInput").attach(self) end)
-        if ok then self.zhTreeInput = input end
+        if ok then self.zhTreeInput = input else self.zhTreeInputFailed = true end
         local c=self.controls
         c.applyUpdate,c.checkUpdate=nil,nil
         local anchor={"BOTTOMLEFT",self.anchorMain,"BOTTOMLEFT"}
@@ -52,7 +52,7 @@ function ui.attach(app)
         manager:start()
         c.forkLabel=nil
         c.versionLabel.x=144
-        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.6.0").."  /  PoB "..launch.versionNumber
+        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.7.0").."  /  PoB "..launch.versionNumber
         c.plugins=new("ButtonControl"):ButtonControl(anchor,{144,-24,64,20},function()
             return ZhCN.active and "插件" or "Plugins"
         end,function() manager:show() end)

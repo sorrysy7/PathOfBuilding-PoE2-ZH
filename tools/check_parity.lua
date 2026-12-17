@@ -53,11 +53,19 @@ package.cpath = getenv("POB2_NATIVE_PATH") or (base .. "/mac/native/MacOS/?.dyli
 -- HeadlessWrapper stubs lcurl. Disable all background tasks and filesystem
 -- changes during both runs, including any attempted upstream update.
 os.remove, os.rename, os.execute, io.popen = nil, nil, nil, nil
+local session
+if getenv("POB2_TEST_PLUGINS")=="1" then
+    session = profile.."/plugin-test"
+    assert(session == getenv("POB2_SESSION") and mode=="localized")
+    POB2_TEST_MARKERS = {}
+end
 function os.getenv(name)
-    if name == "POB2_SESSION" or name == "REGENERATE_MOD_CACHE" then return nil end
+    if name=="POB2_SESSION" then return session end
+    if name == "REGENERATE_MOD_CACHE" then return nil end
     return getenv(name)
 end
 function io.open(path, access)
+    if session and (path == session.."/ready" or path == session.."/failed") then return open(path, access) end
     if access and access:find("[wa+]") then return nil, "Read-only parity test" end
     return open(path, access)
 end
@@ -80,6 +88,14 @@ local function check(stage)
     assert(launch and not launch.promptMsg, "PoB error during " .. stage)
 end
 run(wrappers .. "/HeadlessWrapper.lua")
+if session then
+    for _=1,4 do runCallback("OnFrame") end
+    assert(not read(session.."/failed") and read(session.."/ready")=="ready", "Plugin snapshot health check failed")
+    for _,key in ipairs({"Adapter/Main","Adapter/Catalog","Adapter/CalcFixes/Main","Adapter/GearAdvisor/Main"}) do
+        assert(POB2_TEST_MARKERS[key], "Missing snapshot module " .. key)
+    end
+    output("PASS", "plugin snapshot")
+end
 check("startup")
 assert((ZhCN ~= nil) == (mode == "localized"), "Unexpected runtime in " .. mode .. " mode")
 assert(main.userPath == profile .. "/" or main.userPath == profile, "Profile was not isolated")
@@ -109,17 +125,18 @@ end
 local tools=getenv("POB2_TEST_TOOLS")
 -- Keep the native parity gate independent of the optional calculations.
 -- Exercise preferences using just this single in-memory preference file.
-local function switch(on)
+local function switch(on,id)
+    id=id or "calc-fixes"
     local ioOpen, pref = io.open
-    local path = main.pluginManager.byId["calc-fixes"].path
+    local path = main.pluginManager.byId[id].path
     io.open=function(name, access)
         if name~=path then return ioOpen(name,access) end
         return {write=function(_,s) pref=s return true end, read=function() return pref end,
             close=function() return true end}
     end
-    local ok=main.pluginManager:setEnabled("calc-fixes",on)
+    local ok=main.pluginManager:setEnabled(id,on)
     io.open=ioOpen
-    assert(ok and main.pluginManager:enabled("calc-fixes")==on,"Cannot toggle calculation fixes")
+    assert(ok and main.pluginManager:enabled(id)==on,"Cannot toggle "..id)
 end
 if mode=="localized" then
     assert(main.pluginManager.byId["calc-fixes"].instance,"Calculation fixes failed to start")

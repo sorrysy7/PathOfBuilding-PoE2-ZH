@@ -1,8 +1,9 @@
 // Player is installed beside the independent Core and Plugins trees.
-// No downloaded code, shell commands from manifests, or writes to the app.
+// Only authenticated, compatible Lua plugin bundles may override the built-in modules.
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -200,7 +201,7 @@ func (p *player) handle(dir string) {
 		fmt.Fprintln(os.Stderr, e)
 	}
 }
-func (p *player) start(sel selection, layout slots.Layout, profile, owner string, fallback bool) (bool, error) {
+func (p *player) start(sel selection, layout slots.Layout, profile, owner string, fallback bool, a *addons, payload []byte, accept func() error) (bool, error) {
 	run := slots.Dir(p.root, sel.Slot)
 	dir, err := os.MkdirTemp(p.root, ".session-")
 	if err != nil {
@@ -227,7 +228,30 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 	cmd.Dir = run
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stdout
-	cmd.Env = append(os.Environ(), "POB2_RUNTIME="+run, "POB2_PROFILE="+filepath.ToSlash(profile),
+	// Never inherit a stale module image or control session from a parent engine.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var updates *pluginSession
+	var digest string
+	if len(payload) != 0 {
+		if err := replace(dir, "modules.bin", payload); err != nil {
+			return false, err
+		}
+		digest = slots.Digest(payload)
+	}
+	for _, variable := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(variable), "POB2_") {
+			cmd.Env = append(cmd.Env, variable)
+		}
+	}
+	if a != nil {
+		updates = &pluginSession{addons: a, dir: dir}
+		if e := updates.report(dir); e != nil {
+			return false, e
+		}
+		cmd.Env = append(cmd.Env, "POB2_ADDONS=1", "POB2_MODULE_HASH="+digest)
+	}
+	cmd.Env = append(cmd.Env, "POB2_RUNTIME="+run, "POB2_PROFILE="+filepath.ToSlash(profile),
 		"POB2_PLUGIN="+layout.Plugin, "POB2_WORD_CHANNEL="+layout.Channel, "POB2_PREVIOUS="+other, "POB2_BACKUP="+p.state.Backup,
 		"POB2_SESSION="+filepath.ToSlash(dir), fmt.Sprintf("POB2_FALLBACK=%t", fallback))
 	if err = cmd.Start(); err != nil {
@@ -238,6 +262,7 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 	timer := time.NewTicker(180 * time.Millisecond)
 	defer timer.Stop()
 	ready := false
+	deadline := time.Now().Add(120 * time.Second)
 	var commitErr error
 	for {
 		exited := false
@@ -246,16 +271,41 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 			exited = true
 		case <-timer.C:
 		}
+		if !ready && digest != "" {
+			if _, e := os.Stat(filepath.Join(dir, "failed")); e == nil {
+				if !exited {
+					_ = cmd.Process.Kill()
+					<-done
+				}
+				return false, errors.New("插件未完成启动检查")
+			}
+		}
 		if !ready {
 			if data, _ := os.ReadFile(filepath.Join(dir, "ready")); string(data) == "ready" {
 				ready = true
 				commitErr = p.promote(sel, owner)
+				if commitErr == nil && accept != nil {
+					if e := accept(); e != nil {
+						fmt.Fprintln(os.Stderr, e)
+						updates.status = "disabled"
+					}
+					updates.dirty = true
+				}
 				if commitErr == nil && owner == sel.Slot && !fallback {
 					_ = replace(p.root, "source.txt", []byte(p.source))
 				}
 			}
 		}
+		if !ready && digest != "" && !exited {
+			if time.Now().After(deadline) {
+				// The candidate never reached an editable application.
+				_ = cmd.Process.Kill()
+				<-done
+				return false, errors.New("插件未完成启动检查")
+			}
+		}
 		if ready && commitErr == nil {
+			updates.poll(ctx)
 			p.handle(dir)
 		}
 		if exited {
@@ -345,7 +395,14 @@ func (p *player) run() error {
 		l, dir, err := p.prepare(candidate, installed, owner)
 		if err == nil {
 			var ready bool
-			ready, err = p.start(candidate, l, dir, owner, firstErr != nil)
+			if candidate.Slot == owner && firstErr == nil {
+				a := pluginsFor(p.root, l)
+				ready, err = a.boot(func(payload []byte, accept func() error) (bool, error) {
+					return p.start(candidate, l, dir, owner, false, a, payload, accept)
+				})
+			} else {
+				ready, err = p.start(candidate, l, dir, owner, firstErr != nil, nil, nil, nil)
+			}
 			if ready {
 				return err
 			}

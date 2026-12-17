@@ -262,7 +262,11 @@ function Manager:show(page)
     c.note = label(22, bottom+4, 15, function()
         if diskError then return "^xFFAE70"..text("无法保存开关，请检查档案目录权限。", "Cannot save settings. Check profile permissions.") end
         if self.invalid then return "^xFFAE70"..text("已跳过无效的插件信息。", "Invalid catalog entries were skipped.") end
-        return "^8"..text("开关保存在当前档案中。插件随中文版更新。", "Settings are per profile. Plugins update with the app.")
+        return "^8"..text("开关保存在当前档案中。", "Settings are per profile.")
+    end)
+    c.addonUpdates = button(366, bottom, 114, function() return text("插件更新", "Updates") end, function()
+        close()
+        launch:CheckForUpdate(false)
     end)
     c.close = button(494, bottom, 92, function() return text("关闭", "Close") end, close)
     return app:OpenPopup(608, bottom+44, function() return text("插件管理", "Plugins") end, c, nil, nil, "close")

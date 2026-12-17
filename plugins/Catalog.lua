@@ -1,4 +1,4 @@
--- Bundled code only. Module names are never taken from the profile or a word pack.
+-- Bundled or signed plugin modules only. Never take module names from profile data or a word pack.
 -- API 1 modules return a fresh table with :open() and optional :init(app, manager),
 -- :tick() and :shutdown(). Register each module once, in display order.
 return {
