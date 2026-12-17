@@ -4,7 +4,7 @@
 local adapters = {}
 
 local function adapt(name, configure)
-    local module = "Classes/" .. name
+    local module = name:find("/", 1, true) and name or "Classes/" .. name
     adapters[module] = function(source)
         local function mismatch(anchor)
             error(module .. ": incompatible adapter at " .. anchor:sub(1, 90), 0)
@@ -260,10 +260,24 @@ function PoEAPIClass:DownloadCharacter(realm, name, callback)
 end
 ]]
 
+-- Carry a one-shot snapshot through Init. Never stash it on the shared build
+-- object: a failed/cancelled import must not affect the next build.
+adapt("Modules/Build", function(replace)
+    replace("function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink)",
+            "function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink, zhQuestRewards)")
+    local output = "-- Build calculation output tables"
+    replace(output, [[if zhQuestRewards then
+        LoadModule("Adapter/CalcFixes/ImportRewards").restore(self.configTab, zhQuestRewards)
+    end
+    ]] .. output)
+end)
+
 adapt("ImportTab", function(replace, span)
+    local ctor = "function ImportTabClass:ImportTab(build)"
+    replace(ctor, 'local zhImport = LoadModule("Adapter/CalcFixes/ImportRewards")\n' .. ctor)
     replace(':PoEAPI(main.lastToken, main.lastRefreshToken, main.tokenExpiry)', ':PoEAPI()')
     span('return "^7Character import status:', 'self.controls.characterImportAnchor = new(',
-        [[return "^7" .. (ZhCN.active and "请在下方粘贴构筑码或链接来导入流派。" or "Paste a build code or link below to import a build.")
+        [[return "^7" .. zhImport.instructions()
 	end)
 
 	]])
@@ -285,6 +299,42 @@ end
             .. 'self.charImportStatus = colorCodes.WARNING.."Not authenticated"', 'self:RefreshAuthStatus()')
     end
     replace('self.charImportStatus = colorCodes.WARNING.."Not authenticated"', 'self:RefreshAuthStatus()')
+    local ready = "self.controls.poe2ExportDesc2 = new("
+    replace(ready, "zhImport.attach(self, importCodeHandle, importSelectedBuild)\n\t" .. ready)
+    replace("return (self.build.dbFileName or self.controls.importCodeMode.selIndex == 3) and self.importCodeValid",
+            "return not self.importCodeFetching and (self.build.dbFileName or self.controls.importCodeMode.selIndex == 3) and self.importCodeValid")
+    replace("self.importCodeJson = nil", "self.importCodeJson = nil\n        zhImport.reset(self)")
+    local input = "for j=1,#buildSites.websiteList do"
+    replace(input, [[if zhImport.route(self, urlText) then return end
+        if zhImport.needsCode(urlText) then
+            self.importCodeDetail = colorCodes.WARNING .. zhImport.codeHint()
+            return
+        end
+        ]] .. input)
+    -- The BUILD singleton can now represent a different character. Discard
+    -- stale results rather than applying their data to the new active build.
+    local fetch = "if self.importCodeSite and not self.importCodeXML then"
+    replace("if not xmlText then", "if not xmlText or not zhImport.valid(self, xmlText) then")
+    replace(fetch, "if self.importCodeFetching or zhImport.action(self) then return end\n\t\t" .. fetch)
+    local download = "buildSites.DownloadBuild(self.controls.importCodeIn.buf, selectedWebsite, function(isSuccess, data)"
+    replace(download, [[local requested, revision = self.controls.importCodeIn.buf, self.zhImportRevision
+            buildSites.DownloadBuild(requested, selectedWebsite, function(isSuccess, data)
+                if self.build.importTab ~= self or not self.build.savers or self.zhImportRevision ~= revision or self.controls.importCodeIn.buf ~= requested then
+                    self.importCodeFetching = false
+                    return
+                end]])
+    replace('colorCodes.WARNING.."Warning:^7 Importing to the current build will erase ALL existing data for this build."',
+            'zhImport.warning(self)')
+    replace('self.build:Shutdown()\n\t\t\t\tself.build:Init(self.build.dbFileName, self.build.buildName, self.importCodeXML, false, self.importCodeSite and self.controls.importCodeIn.buf or nil)',
+            'if not zhImport.load(self, self.build.dbFileName, self.build.buildName) then return end')
+    replace('self.build:Shutdown()\n\t\t\tself.build:Init(false, "Imported build", self.importCodeXML, false, self.importCodeSite and self.controls.importCodeIn.buf or nil)\n\t\t\tself.build.viewMode = "TREE"',
+            'zhImport.openNew(self)')
+    -- The character/JSON path has no XML. Keep unrelated boss progression.
+    local quest = "function ImportTabClass:ImportQuestRewardConfig(questStats)"
+    replace(quest, quest .. "\n" .. [[
+    if not questStats then return end
+    local keepRewards = zhImport.selected(self)]])
+    replace("if quest.useConfig == true then", "if not keepRewards and quest.useConfig == true then")
 end)
 
 adapt("TradeQuery", function(_, span)

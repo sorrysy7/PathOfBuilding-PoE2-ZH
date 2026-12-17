@@ -11,11 +11,17 @@ local function bilingual(pair)
     return type(pair) == "table" and type(pair[1]) == "string" and type(pair[2]) == "string"
 end
 
+-- The 1.7.0 host permits new signed modules within the existing directories only.
+local entrypoints = {
+    ["tree-planner"] = "Adapter/CalcFixes/TreeMain",
+    ["character-sync"] = "Adapter/CalcFixes/SyncMain",
+    ["import-help"] = "Adapter/CalcFixes/HelpMain",
+}
 local function valid(spec)
     return type(spec) == "table" and type(spec.id) == "string" and #spec.id <= 48
         and spec.id:match("^[a-z][a-z0-9%-]*$")
         and type(spec.module) == "string" and (spec.module:match("^Adapter/[%a%d_]+/Main$")
-            or spec.id == "tree-planner" and spec.module == "Adapter/CalcFixes/TreeMain")
+            or spec.module == entrypoints[spec.id])
         and type(spec.version) == "string" and spec.version:match("^%d+%.%d+%.%d+$")
         and type(spec.api) == "number" and type(spec.engines) == "table"
         and (spec.autoStart == nil or type(spec.autoStart) == "boolean")
@@ -141,10 +147,10 @@ function Manager:start()
     end
 end
 
-function Manager:open(id)
+function Manager:open(id, ...)
     local e = self.byId[id]
     if self.app.popups[1] or not self:_start(e) then return false end
-    local ok, err = pcall(e.instance.open, e.instance)
+    local ok, err = pcall(e.instance.open, e.instance, ...)
     if not ok then return self:_fail(e, err) end
     return self:enabled(id)
 end

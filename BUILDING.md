@@ -70,6 +70,12 @@ python3 -B tools/publish_plugins.py --revision 1 --publish
 
 本地测试旧启动器时可在现有 `tools/test_candidate.py --app` 命令后加 `--plugin-package dist/0.26.0-1.7.0.json`。脚本会先验签，随后向隔离内存快照加入测试标记，分别验证原版、内置版和更新后版本。合成用例在 `tools/test_bridge.lua`、`tools/test_weapon_trees.lua`、`tools/test_hidden_view.lua`。上游更新时请先复核桥接、武器精通计数与可见性规则，勿将 1.0 树限定直接放宽。
 
+### 1.7.0 上验证角色同步和图解插件 r3
+
+沿用上一节的旧启动器验签测试。新增插件均在已签名模块目录内，使用原版导入流程，角色同步与帮助的 F8 开关相互独立。检查输出中的 `IMPORT`、`LOCAL_SYNC` 和 `SYNC_HELP`，覆盖 17 个任务奖励、只读 XML、八个帮助入口、七页双语图解、角色更新范围、异步下载和失败恢复。链接相关回归使用离线模拟，不提交任何角色信息。
+
+Windows 手工测试从正式版根目录运行 `PoB2-ZH.exe`，记录更新管理中显示的当前修订号，保存测试流派的副本。下载插件更新并正常重启，确认 F8 有五个插件。用副本验证「仅更新角色」和保留奖励，再按需回退插件并重启，检查流派与偏好仍在。
+
 ## 添加内置功能插件
 
 1. 在 `plugins/模块名/Main.lua` 返回一个新表，提供 `:open()`，并按需实现 `:init(app, manager)`、`:tick()` 和 `:shutdown()`。长任务在多帧之间分批执行，停用时释放临时状态。可参考 `plugins/GearAdvisor/`。

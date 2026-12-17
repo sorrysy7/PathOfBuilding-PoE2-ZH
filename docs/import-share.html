@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080">
+<title>PoB2 中文版 · 角色导入与流派分享</title>
+<style>
+*{box-sizing:border-box}
+:root{--gold:#f6cd83;--ink:#0c151a;--ivory:#fff5de;--copy:#e4e9e6;--soft:#acc2ca;--line:#796744;--cool:#87d5cc}
+body{margin:0;width:1080px;background:var(--ink);color:var(--copy);font:400 38px/1.36 "PingFang SC","Microsoft YaHei",sans-serif}
+main{isolation:isolate;position:relative;padding:0 55px 0;width:1080px;background:radial-gradient(470px 350px at 91% 4%,#31444a 0%,transparent 100%),linear-gradient(175deg,#18282f 0%,#0f1a20 26%,#0b1419 68%,#121f24 98%);overflow:hidden;border-top:6px solid #d3aa61}
+h1,h2,h3,p{margin:0}
+b,strong{font-weight:600;color:var(--ivory)}
+header{position:relative;padding:34px 0 26px}
+.seal{position:absolute;width:336px;height:336px;right:-108px;top:-64px;z-index:-1}
+.brand{font-size:36px;color:var(--gold);letter-spacing:2px;font-weight:600;display:flex;align-items:center;gap:20px}
+.brand:after{content:"";height:1px;width:497px;background:linear-gradient(to right,#f1c274bb,transparent)}
+h1{font:900 77px/1.22 "Songti SC","STSong","SimSun",serif;letter-spacing:2px;color:var(--ivory);margin-top:9px}
+h2{color:var(--gold);display:flex;align-items:center;gap:20px;font-size:49px;line-height:1.26;font-weight:600}
+h2:after{content:"";height:1px;flex:auto;background:linear-gradient(90deg,#98805c,#65563866)}
+h2 .number{font:700 55px/1 "DIN Alternate","Arial",sans-serif;color:#cb9953}
+section+section{margin-top:30px}
+.interface{margin-top:21px;background:#202e34;border:2px solid #93784c;padding:0 23px 24px;position:relative;box-shadow:0 9px 22px -12px #03080b88}
+.topline,.actions,.entry,.tab,.go,.drop,.item h3,footer,.share p{display:flex;align-items:center}
+.topline{height:79px;color:var(--soft);font-size:34px;gap:26px}
+.tab{padding:0 21px 0 13px;height:78px;color:var(--gold);border-bottom:4px solid currentcolor;align-self:start;gap:15px;font-weight:600;font-size:39px}
+.entry,.drop{gap:17px;border:2px solid #788488;background:#0d181e;padding:0 20px}
+.entry{height:79px;color:var(--ivory);font-size:41px}
+.n{font:700 32px/1 "DIN Alternate",Arial,sans-serif;width:43px;height:43px;border:2px solid currentcolor;border-radius:50%;display:inline-grid;place-items:center;color:var(--gold);flex:none}
+.actions{margin-top:18px;gap:24px;font-size:39px}
+.drop,.go{height:73px}
+.drop{flex:1}
+.drop svg{margin-left:auto}
+.go{gap:15px;justify-content:center;background:linear-gradient(120deg,#ffdf99,#e5ae5b);color:#241c13;font-weight:600;width:230px}
+.go .n{color:inherit}
+.action-arrow{color:var(--gold)}
+svg{flex:none;display:block}
+.item{padding:16px 0 0}
+.item+.item{border-top:1px solid #6c88884d;margin-top:19px}
+.item h3{font-size:43px;line-height:1.26;font-weight:600;gap:16px;margin-bottom:9px;color:var(--ivory)}
+.item svg{color:var(--cool)}
+.item p,.detail p,.share p{white-space:nowrap}
+.how{font-size:34px;color:var(--soft);margin-left:auto;font-weight:400}
+code,a{font-family:inherit;text-decoration:none;color:#9fe3d7;font-weight:500}
+em{font-style:normal;color:var(--gold);font-weight:600}
+.detail{padding-top:17px}
+.detail p+p{margin-top:13px}
+.tag{font-weight:600;color:var(--cool);margin-right:16px}
+.share{padding-top:14px}
+.share p{gap:25px;line-height:1.45}
+.share .line{display:flex;align-items:center;gap:21px;font-size:41px;font-weight:600;color:var(--ivory)}
+.share svg{width:51px;height:28px;color:var(--gold)}
+.share .tag{margin:0;padding-right:23px;border-right:1px solid #77979880;line-height:1.12}
+.share .notes{margin-top:10px}
+footer{margin-top:23px;border-top:2px solid #907444;padding:24px 0 28px;justify-content:space-between;line-height:1.2}
+footer div{display:flex;align-items:center;gap:13px;font-weight:500}
+kbd{font:600 33px/1 "Arial",sans-serif;color:var(--gold);padding:6px 13px;border:2px solid #d6b271;border-radius:6px;display:inline-block}
+kbd.round{border-radius:50%;width:48px;height:48px;display:grid;place-items:center;padding:0}
+footer small{color:var(--soft);font-size:32px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="arr" viewBox="0 0 54 28"><path d="M2 14H51M39 3l13 11-13 11" stroke="currentColor" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="ray" viewBox="0 0 360 360"><path d="M180 48l-13 112 13 20z" fill="#e7bb68"/><path d="M180 48l13 112-13 20z" fill="#946d37"/><path d="M180 48l13 112-13 20-13-20z" stroke="#ffe4ac" stroke-width="1.3" fill="none"/></symbol>
+<symbol id="quarter" viewBox="0 0 360 360"><path d="M180 6v52M136 19l14 51M98 38l27 44M63 63l45 45M38 98l44 27M19 136l51 14" fill="none" stroke="#efc171" opacity=".65" stroke-width="1.3"/><path d="M180 17l-6 13 6 13 6-13zM79 79l8 4-4 4z" fill="#fee3ac"/><use href="#ray"/><g transform="translate(180 180) rotate(45) scale(.61) translate(-180 -180)"><use href="#ray"/></g></symbol>
+</defs></svg>
+<main>
+<header>
+<svg class="seal" viewBox="0 0 360 360" aria-hidden="true">
+<g stroke="#eac077" fill="none">
+<circle cx="180" cy="180" r="168" opacity=".32"/><circle cx="180" cy="180" r="157" stroke-dasharray="1 13" opacity=".65" stroke-width="8"/>
+<circle cx="180" cy="180" r="142" opacity=".56"/><circle cx="180" cy="180" r="111" opacity=".59"/><circle cx="180" cy="180" r="99" opacity=".7" stroke-dasharray="2 7"/>
+<path d="M180 68L277 236H83ZM180 292L277 124H83Z" opacity=".39"/><circle cx="180" cy="180" r="66" opacity=".64"/>
+</g>
+<use href="#quarter"/><use href="#quarter" transform="rotate(90 180 180)"/><use href="#quarter" transform="rotate(180 180 180)"/><use href="#quarter" transform="rotate(270 180 180)"/>
+<circle cx="180" cy="180" r="24" fill="#1b2d32" stroke="#ffd487" stroke-width="2"/><path d="M180 161l14 19-14 19-14-19z" fill="#6eb5ab"/><path d="M180 161l-3 16-11 3z" fill="#d8fff3"/><path d="M180 199l-3-22 17 3z" fill="#336665"/>
+</svg>
+<div class="brand">PoB2 中文版</div>
+<h1>角色导入与流派分享</h1>
+</header>
+<section>
+<h2><span class="number">01</span>已有流派码或分享链接</h2>
+<div class="interface">
+<div class="topline"><div class="tab"><span class="n">1</span>导入/导出</div>新建或打开流派后，按顺序操作</div>
+<div class="entry"><span class="n">2</span>在此粘贴流派链接或导入码</div>
+<div class="actions">
+<div class="drop"><span class="n">3</span>导入为新流派<svg width="30" height="18" viewBox="0 0 30 18"><path d="M1 2h28L15 16z" fill="#e4cb9b"/></svg></div>
+<svg width="54" height="28" class="action-arrow"><use href="#arr"/></svg>
+<div class="go"><span class="n">4</span>导入</div>
+</div>
+</div>
+</section>
+<section>
+<h2><span class="number">02</span>从角色获取导入码</h2>
+<article class="item">
+<h3><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3"><circle cx="24" cy="24" r="20"/><ellipse cx="24" cy="24" rx="9" ry="20"/><path d="M5 18h38M5 30h38"/></svg>国际服 · poe.ninja<span class="how">复制长码后，按上图导入</span></h3>
+<p>点「国际服 poe.ninja」，选赛季，按角色名搜索。<br>在角色页复制 <b>Import code for Path of Building</b>。</p>
+</article>
+<article class="item">
+<h3><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.3"><circle cx="10" cy="24" r="6.5"/><circle cx="36" cy="9" r="6.5"/><circle cx="36" cy="39" r="6.5"/><path d="M16 21l14-9M16 27l14 9"/></svg>国服 · WeGame</h3>
+<p>选角色，点「一键分享」复制链接，粘贴到编年史<br><a href="https://poe2db.tw/cn/account">poe2db.tw/cn/account</a>。确认愿意公开后手动提交。<br>复制 <b>PoB Code</b>，回到 PoB2 按上图导入。</p>
+<p style="margin-top:9px">已有编年史公开角色页？可直接粘贴完整链接<br><code>https://poe2db.tw/cn/qq_build?name=角色名</code></p>
+</article>
+<article class="item">
+<h3><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M9 4h19l11 11v29H9zM28 4v12h11M15 24h18M15 32h13"/></svg>原版 PoB2 本地存档</h3>
+<p>复制 <b>.xml</b> 文件的完整路径。Windows 右键复制路径，<br>Mac 按 ⌥⌘C。点上方「读取本地存档」，<br>在弹窗里粘贴路径，点「读取存档」后再导入。</p>
+</article>
+</section>
+<section>
+<h2><span class="number">03</span>更新已有流派</h2>
+<div class="detail">
+<p>先<em>另存副本</em>，再选「导入到当前流派」。</p>
+<p><span class="tag">保留当前任务奖励</span>只沿用当前配置组的剧情奖励，<br>其余内容会被导入的流派替换。</p>
+<p><span class="tag">仅更新角色</span>适合同一角色。更新等级、天赋、<br>装备和技能，保留全部配置、任务奖励和笔记。</p>
+</div>
+</section>
+<section>
+<h2><span class="number">04</span>导出并分享流派</h2>
+<div class="share">
+<p><span class="tag">流派码</span><span class="line">生成<svg><use href="#arr"/></svg>复制</span></p>
+<p><span class="tag">短链接</span><span class="line">生成<svg><use href="#arr"/></svg>选站点<svg><use href="#arr"/></svg>分享<svg><use href="#arr"/></svg>复制</span></p>
+<p class="notes">点「分享」会上传到第三方网站，先检查笔记。</p>
+<p><span><b>.build</b> 文件仅供游戏内规划器使用。</span></p>
+</div>
+</section>
+<footer><div>按 <kbd>F8</kbd> 或点 <kbd class="round">?</kbd> 查看图解</div><small>插件 r3 · 非官方</small></footer>
+</main>
+</body></html>

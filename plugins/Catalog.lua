@@ -43,4 +43,31 @@ return {
             "Compare weapon sets, edit passives and reveal locked nodes.",
         },
     },
+    {
+        id = "character-sync",
+        version = "1.0.0",
+        api = 1,
+        engines = { ["0.26.0"] = true },
+        module = "Adapter/CalcFixes/SyncMain",
+        default = true,
+        autoStart = true,
+        title = { "角色同步", "Character sync" },
+        summary = {
+            "读取本地存档，识别角色链接。可只更新角色，保留配置和笔记。",
+            "Read local saves and character links. Optionally keep your settings.",
+        },
+    },
+    {
+        id = "import-help",
+        version = "1.0.0",
+        api = 1,
+        engines = { ["0.26.0"] = true },
+        module = "Adapter/CalcFixes/HelpMain",
+        default = true,
+        title = { "导入导出图解", "Import & export guide" },
+        summary = {
+            "从问号打开对应图解，查看国服、国际服、流派分享和游戏内导出。",
+            "Use the ? buttons for illustrated import and sharing instructions.",
+        },
+    },
 }

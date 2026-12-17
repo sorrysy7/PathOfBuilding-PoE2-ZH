@@ -237,6 +237,17 @@ if mode == "localized" and tools then
         switch(true,"tree-planner")
         check("passive planner")
     end
+    -- The original 1.7.0 installer predates the import controls. Exercise
+    -- these in the bundled and/or snapshot pass that actually contains them.
+    if build.importTab.controls.keepQuestRewards then
+        run(tools.."/test_import_rewards.lua")(load,output)
+        check("quest rewards on import")
+    end
+    if main.pluginManager.byId["import-help"] and main.pluginManager.byId["character-sync"] then
+        run(tools.."/test_local_sync.lua")(load,output)
+        run(tools.."/test_sync_help.lua")(load,output,switch)
+        check("character sync and import guide")
+    end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end
 for _, key in ipairs(stats) do output(key, values[key]) end

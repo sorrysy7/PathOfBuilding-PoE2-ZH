@@ -134,7 +134,9 @@ def plugin_snapshot(runtime, profile, package=None):
     session.mkdir()
     (session/"modules.bin").write_bytes(data)
     return dict(POB2_SESSION=str(session), POB2_MODULE_HASH=hashlib.sha256(data).hexdigest(),
-                POB2_ADDONS="1", POB2_TEST_PLUGINS="1")
+                POB2_ADDONS="1", POB2_TEST_PLUGINS="1",
+                POB2_TEST_IMPORT="1" if "Adapter/CalcFixes/ImportRewards" in files else "0",
+                POB2_TEST_SYNC="1" if "Adapter/CalcFixes/SyncMain" in files else "0")
 
 
 def main():
@@ -157,7 +159,8 @@ def main():
         subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
                         "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
                         "-o", runner], check=True, cwd=tmp, env=env)
-        for test in ("test_plugin_manager.lua", "test_gear_engine.lua", "test_plugin_panel.lua"):
+        for test in ("test_plugin_manager.lua", "test_gear_engine.lua", "test_plugin_panel.lua",
+                     "test_cn_import.lua", "test_ninja_import.lua"):
             subprocess.run([runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
         env.update(PARITY_XML=str(args.fixture.resolve()) if args.fixture else ":sample:",
                    POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile),
@@ -174,9 +177,15 @@ def main():
                 require("PASS\tplugin snapshot" in result.stdout, "插件包未成功激活")
                 for key in ("BRIDGE", "HIDDEN", "SETS"):
                     require(key+"\t" in result.stdout, "未完成天赋规划回归 " + key)
+                if env["POB2_TEST_IMPORT"] == "1":
+                    require("IMPORT\t" in result.stdout, "未完成导入时保留任务奖励回归")
+                if env["POB2_TEST_SYNC"] == "1":
+                    require("LOCAL_SYNC\t" in result.stdout and "SYNC_HELP\t" in result.stdout,
+                            "未完成本地存档、角色同步和导入帮助回归")
                 print("PASS: launcher snapshot, startup confirmation and plugin calculation parity")
             for line in result.stdout.splitlines():
-                if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t")):
+                if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t",
+                                    "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t")):
                     print(line)
             if mode == "localized":
                 require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")
