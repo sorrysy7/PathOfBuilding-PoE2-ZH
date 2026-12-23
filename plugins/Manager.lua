@@ -15,6 +15,7 @@ end
 local entrypoints = {
     ["tree-planner"] = "Adapter/CalcFixes/TreeMain",
     ["character-sync"] = "Adapter/CalcFixes/SyncMain",
+    ["equipment-craft"] = "Adapter/CalcFixes/CraftMain",
     ["import-help"] = "Adapter/CalcFixes/HelpMain",
 }
 local function valid(spec)
@@ -206,7 +207,7 @@ end
 function Manager:show(page)
     local app = self.app
     if app.popups[1] then return end
-    local perPage, count = 5, #self.entries
+    local perPage, count = 6, #self.entries
     local pages = math.max(1, math.ceil(count / perPage))
     page = math.max(1, math.min(pages, page or 1))
     local offset = (page - 1) * perPage
@@ -234,7 +235,7 @@ function Manager:show(page)
     end
     for row = 1, math.min(perPage, count - offset) do
         local e = self.entries[offset+row]
-        local spec, y = e.spec, 66 + (row-1)*76
+        local spec, y = e.spec, 60 + (row-1)*66
         c["title"..row] = label(22,y,19,function()
             return "^xD7C599"..text(unpack(spec.title)).."  ^8v"..spec.version
         end)
@@ -261,7 +262,7 @@ function Manager:show(page)
         open.enabled = function() return e.compatible and e.on end
         c["open"..row] = open
     end
-    local bottom = 66 + math.max(1, math.min(perPage, count)) * 76
+    local bottom = 60 + math.max(1, math.min(perPage, count)) * 66
     if pages > 1 then
         c.prev = button(22, bottom, 86, function() return text("上一页", "Prev") end,
             function() close() self:show(page-1) end)

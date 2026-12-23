@@ -17,6 +17,7 @@ plugin("old", "Old").api = 99
 plugin("future", "Future").engines = { ["9.9.9"] = true }
 plugin("missing", "Missing")
 plugin("broken", "Broken")
+plugin("overflow", "Overflow") -- exercise page two with six rows per page
 plugin("other", "Duplicate")
 plugin("../bad", "Bad")
 
@@ -75,14 +76,15 @@ function LoadModule(name)
 end
 
 local m = Manager.new(app, "profile1/")
-assert(m.invalid and #m.entries == 6 and m:enabled(gear.id))
+assert(m.invalid and #m.entries == 7 and m:enabled(gear.id))
 assert(not m:open("invalid") and not m:open("old") and not m:open("future") and loads == 0)
 local menu = m:show()
 assert(menu.title() == "插件管理")
 ZhCN.active = false
 assert(menu.title() == "Plugins")
 menu.controls.next.click()
-assert(app.popups[1].controls.prev.enabled)
+assert(app.popups[1].controls.prev.enabled and app.popups[1].controls.open1)
+assert(not app.popups[1].controls.open2)
 app.popups[1].controls.prev.click()
 local row = app.popups[1].controls
 row.toggle1.click()

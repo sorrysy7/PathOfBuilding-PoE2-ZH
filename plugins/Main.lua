@@ -47,6 +47,10 @@ function ui.attach(app)
             return ZhCN.active and "更新管理" or "Updates"
         end,function() launch:CheckForUpdate(false) end)
         c.words.tooltipText=function() return ZhCN.updates:summary().."  [Ctrl+U]" end
+        -- The two pairs of ambiguous anoints use explicit IDs. Their save
+        -- names must resolve even if the user disables the editing panel.
+        local okCraft = pcall(function() LoadModule("Adapter/CalcFixes/CraftAnoint").compat(self) end)
+        if not okCraft then self.zhAnointCompatFailed = true end
         self.pluginManager=LoadModule("Adapter/Manager").new(self,self.userPath)
         local manager=self.pluginManager
         manager:start()

@@ -110,3 +110,26 @@ Windows 手工测试从正式版根目录运行 `PoB2-ZH.exe`，记录更新管�
 [装备详情](plugins/GearAdvisor/ItemCard.lua) 复用原版装备提示。更新引擎时，复核 `Classes/ItemsTab.lua` 的 `AddItemTooltip` 及 `TooltipHost`、`Tooltip`、`Control` 的绘制接口。分别在现装、传奇榜、稀有目标和手动试穿候选上悬停并点击，对照原版装备页的稀有度、品质、需求和词缀。再切换语言、栏位与试穿方案，核对显示的装备和当前选择一致。
 
 在 `Preview.lua` 中，主副手的试穿复用原版 `Calcs.getMiscCalculator` 关闭 Full DPS 时的计算步骤，额外读取试穿后的主技能和武器组。升级时对照 `CalcActiveSkill.lua` 的技能限制和 `Calcs.lua` 的计算路径。添加副本使用 [Equipment.lua](plugins/GearAdvisor/Equipment.lua) 调用原版 `AddItem(item, true)`。回归测试覆盖筛选后的定位、未穿戴、原版撤销和重做、未保存编辑保护，以及模拟装备的主技能伤害和有效生命一致性。
+
+## 验证涂油与增幅器插件 r4
+
+`equipment-craft` 是独立开关的第六个插件。1.7.0 通过已有的签名模块目录载入
+`Adapter/CalcFixes/CraftMain`，入口在 `Manager.lua` 中显式登记，不依赖计算修复开关。
+插件通道 r4 对应 1.7.0 和 1.7.1 正式版，沿用同一份兼容清单。可用前文的 `tools/test_candidate.py` 检查内置版和旧版加载新插件两条路径。
+另加 `--fixture /本机/流派副本.xml` 可比对当前装备替换、移除和还原后的输出。
+自动测试只使用临时档案。应有 ANOINT、AUGMENTS、CRAFT_PANEL 三项结果。
+无装备的测试流派会显示 AUGMENTS 0，独立的装备样本测试仍会执行。
+
+配方按原版 0.26.0 的 1_0 天赋编号索引，只为缺少配方的节点补值。更新引擎时需先检查原版的
+`recipe`、`infoRecipe`、NotableDBControl、物品涂油解析及 ModRunes，重新核对同名节点和配方顺序。
+随源码提供的数据表可供离线构建。刷新时将 [PoE2DB 液化情感](https://poe2db.tw/us/Liquid_Emotions)
+的英文 HTML 保存到本地，先生成临时文件进行对照。
+
+```sh
+python3 -B tools/craft_recipes.py ../upstream/PathOfBuilding-PoE2/src/TreeData/1_0/tree.lua Liquid_Emotions.html /tmp/CraftRecipes.check.lua
+diff -u plugins/CalcFixes/CraftRecipes.lua /tmp/CraftRecipes.check.lua
+```
+
+生成器检查天赋文件摘要、名称与图标匹配、重复区段、959 个编号和 959 个有序配方。
+同名项的存档行含编号，旧版无法保证识别。增幅器通过原版物品重建和替换计算器试算，
+不再把增幅词缀抄进显式词缀。测试时检查红色未识别提示、多个武器组及撤销后重读。

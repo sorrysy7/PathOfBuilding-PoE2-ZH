@@ -41,7 +41,17 @@ local function connect(onCommit)
 end
 
 local function searchFocused(app)
-    if app.mode ~= "BUILD" or app.popups[1] then return false end
+    if app.mode ~= "BUILD" then return false end
+    local popup = app.popups[1]
+    if popup then
+        -- Only the top dialog can consume an IME character. Never forward
+        -- the character to a tree field hidden behind a modal.
+        local controls = type(popup) == "table" and popup.controls
+        local db = controls and controls.notableDB
+        local field = db and db.zhCraft and db.controls and db.controls.search
+            or controls and controls.zhAugmentSearch
+        return field and field.hasFocus or false
+    end
     local build = app.modes and app.modes.BUILD
     if build and build.viewMode == "CONFIG" then
         local field = build.configTab and build.configTab.controls.search

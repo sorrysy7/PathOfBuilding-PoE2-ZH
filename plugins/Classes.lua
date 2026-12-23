@@ -136,6 +136,13 @@ adapt("PassiveTreeView", function(replace)
     -- Normalize common IME punctuation only for matching. Keep the exact
     -- edit buffer and support the original Lua pattern syntax.
     replace("search = search:lower()", [[search = search:lower():gsub("　"," "):gsub("％","%%")]])
+    -- Preserve the native oil: syntax. For the 1.0 editor, match the
+    -- displayed ingredient name as well as the English short name.
+    replace("local searchWords = {}", [[search = search:gsub("^涂油：", "oil: "):gsub("^涂油:", "oil: ")
+                :gsub("^oil:%s*", "oil: ")
+            local searchWords = {}]])
+    replace('PCall(search, recipeName:gsub("Oil",""):lower(), needMatches)',
+            'PCall(search, recipeName:gsub("Oil",""):lower(), needMatches, self.zhOilNames and self.zhOilNames[recipeName])')
     replace("return searchWords", [[for i,term in ipairs(searchWords) do
                 if term:match("%d%%$") then searchWords[i] = term .. "%" end
             end

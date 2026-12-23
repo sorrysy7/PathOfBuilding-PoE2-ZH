@@ -70,4 +70,18 @@ return {
             "Use the ? buttons for illustrated import and sharing instructions.",
         },
     },
+    {
+        id = "equipment-craft",
+        version = "1.0.0",
+        api = 1,
+        engines = { ["0.26.0"] = true },
+        module = "Adapter/CalcFixes/CraftMain",
+        default = true,
+        autoStart = true,
+        title = { "涂油与增幅器", "Anoints & augments" },
+        summary = {
+            "查看天赋配方，给项链涂油，比较武器和护甲的镶嵌收益。",
+            "See recipes, anoint amulets and compare equipment augments.",
+        },
+    },
 }

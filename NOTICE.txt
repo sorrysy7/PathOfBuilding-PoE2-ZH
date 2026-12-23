@@ -34,6 +34,11 @@ at installation, filtered and adapted to Simplified Chinese on the local device.
 感谢 ZdDroid、Chuanhsing、PoeCharm 和流亡编年史团队对中文工具生态的贡献。
 https://poe2db.tw/cn/PoeCharm
 本项目独立实现，不打包 PoeCharm 程序或其简中词库。
+涂油与增幅器插件的材料顺序、中文名称参照流亡编年史 PoE2DB。
+https://poe2db.tw/us/Liquid_Emotions
+https://poe2db.tw/cn/Augment
+天赋编号、物品和计算逻辑来自 Path of Building Community PoE2。
+以上游戏数据的权利仍归原权利人所有。
 
 字形图集源自 Noto Sans SC，由 SIL Open Font License 1.1 授权。
 See overlay/ZhCN/Font.txt and OFL.txt (installed under ZhCN/).

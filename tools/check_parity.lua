@@ -256,6 +256,14 @@ if mode == "localized" and tools then
         run(tools.."/test_sync_help.lua")(load,output,switch)
         check("character sync and import guide")
     end
+    if main.pluginManager.byId["equipment-craft"] then
+        assert(not main.zhAnointCompatFailed)
+        load(xml)
+        run(tools.."/test_craft_augments.lua")(load,output)
+        run(tools.."/test_craft_anoint.lua")(load,output,switch)
+        run(tools.."/test_craft_panel.lua")(load,output,switch)
+        check("anointing and socketed augments")
+    end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end
 for _, key in ipairs(stats) do output(key, values[key]) end
