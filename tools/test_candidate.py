@@ -167,8 +167,14 @@ def main():
         win = os.name == "nt"
         if win:
             env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATH") if k in os.environ}
-            env.update(TEMP=root, TMP=root, HOME=root, USERPROFILE=root, LOCALAPPDATA=root,
-                       APPDATA=root, PYTHONUTF8="1")
+            # A real Windows profile keeps Downloads under LocalAppData.
+            # Using the installer directory here pre-creates its final target.
+            home = tmp/"home"
+            local, roaming = home/"AppData/Local", home/"AppData/Roaming"
+            for folder in (local, roaming):
+                folder.mkdir(parents=True)
+            env.update(TEMP=root, TMP=root, HOME=str(home), USERPROFILE=str(home),
+                       LOCALAPPDATA=str(local), APPDATA=str(roaming), PYTHONUTF8="1")
         headless(tmp/"stubs", args.headless_src)
         app = args.app.resolve() if args.app else install(tmp, env)
         if win:
