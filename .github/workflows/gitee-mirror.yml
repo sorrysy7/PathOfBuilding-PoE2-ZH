@@ -64,3 +64,23 @@ jobs:
             args+=(--verify-latest)
           fi
           python3 -Bu tools/gitee_mirror.py "${args[@]}"
+
+  public-plugin-check:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && needs.mirror.result == 'success'
+    needs: mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.0'
+          cache: false
+      - name: 以玩家身份匿名读取 Gitee 和 GitHub 的插件包，验签并比对内容
+        env:
+          POB_TEST_MIRROR_LIVE: '1'
+        run: go test -count=1 -v ./cmd/player -run '^TestReadOnlyLivePluginFeeds$'

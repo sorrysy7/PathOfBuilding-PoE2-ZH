@@ -24,6 +24,7 @@ python3 tools/package.py
 
 - upstream.yml 每 6 小时及手动检查上游发布，仅比较新旧原包，不执行候选代码。tools/check_upstream.py 可用 --base 和 --candidate 比较本地文件，--strings 可在本地导出英文候选。检查通过不代表自动批准。
 - candidates.yml 在主分支改动或手动触发时构建两平台候选安装器，并用合成构筑对照同版本引擎。仅保留安装器和摘要供人工审核，不发布 Release。使用 python3 -B tools/test_candidate.py --app 已构建的应用路径 --headless-src 上游源码的src目录 可离线复测。
+- 在 candidates.yml 手工运行时可选择 Windows。此模式在 Intel Mac 交叉构建两个平台的安装器并核对架构，在 Windows x64 下载当次构建、检查两份 ZIP 摘要、安装并用原版 LuaJIT 运行相同的引擎与插件回归。默认自动构建仍用 Apple Silicon。发布插件前也应在本机 Mac 上验证实际签名更新包。Windows 可在可信安装目录外用 `python -X utf8 -B tools/test_candidate.py --app C:/PoB2-ZH --plugin-package dist/0.26.0-1.7.0.json` 复测，升级原版时需重新核对原版 lua51.dll 的摘要。
 - zh-words.yml 仅发布兼容的纯数据词包。写入权限限主仓库 main 的发布任务。所有 GitHub 工作流在合入默认分支并启用 Actions 后运行。
 
 ## 本地原包安装

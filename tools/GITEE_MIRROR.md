@@ -19,7 +19,7 @@
 
 ## 重试与检查
 
-每次运行都会读取最新的正式分支和版本列表。发布中断、手工直接推送更新分支或遗漏通知时，每六小时的计划任务会补查一次。GitHub 排队、网络或服务端限流可能造成延迟。需要立即补查时，在 [Actions](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/actions/workflows/gitee-mirror.yml) 选择 Run workflow 和 main。手工运行还会重新下载最新正式版的全部附件。正常同步会检查已完成发行版的附件列表及公开校验清单。
+每次运行都会读取最新的正式分支和版本列表。发布中断、手工直接推送更新分支或遗漏通知时，每六小时的计划任务会补查一次。GitHub 排队、网络或服务端限流可能造成延迟。需要立即补查时，在 [Actions](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/actions/workflows/gitee-mirror.yml) 选择 Run workflow 和 main。手工运行还会重新下载最新正式版的全部附件，并在独立任务中用客户端的匿名下载逻辑对照 Gitee 和 GitHub 插件包的签名、版本与字节。若仓库同步成功但公开接口限流，可稍后再次核验。正常同步会检查已完成发行版的附件列表及公开校验清单。
 
 - 若 GitHub 上已有插件但通知失败，可重新运行同步工作流，不用增加插件修订号。
 - 出现分支分歧或同名标签冲突时，先核对两端历史。同步不会自动覆盖 Gitee 上的额外提交。

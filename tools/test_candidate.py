@@ -1,4 +1,4 @@
-"""Install an approved local builder into a disposable Mac environment and run parity.
+"""Install an approved local builder into a disposable Mac or Windows environment and run parity.
 
 Offline checks can use --app /path/PoB2-ZH.app --headless-src /path/upstream/src.
 Only use a trusted app built locally. No release candidate code is fetched from
@@ -14,6 +14,7 @@ from pathlib import Path
 import plistlib
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -47,7 +48,8 @@ def headless(folder, source):
 
 def install(tmp, env):
     dist = ROOT / "dist"
-    installer = tmp / "PoB2-ZH-Builder"
+    win = os.name == "nt"
+    installer = tmp / ("PoB2-ZH-Builder.exe" if win else "PoB2-ZH-Builder")
     checksums = []
     for platform in ("macOS-arm64", "Windows-x64"):
         prefix = "PoB2-ZH-" + platform
@@ -55,18 +57,19 @@ def install(tmp, env):
         checksums.append(hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name)
         with ZipFile(archive) as z:
             require(z.testzip() is None, "候选安装器 ZIP 已损坏")
-            exe = installer.name + (".exe" if platform == "Windows-x64" else "")
+            exe = "PoB2-ZH-Builder" + (".exe" if platform == "Windows-x64" else "")
             binary = z.read(prefix + "/" + exe)
-            require(binary == (dist / exe).read_bytes(), "候选包中的程序与构建产物不匹配")
-            if platform == "macOS-arm64":
+            if not win:
+                require(binary == (dist / exe).read_bytes(), "候选包中的程序与构建产物不匹配")
+            if (platform == "Windows-x64") == win:
                 installer.write_bytes(binary)
                 installer.chmod(0o700)
     require((dist / "SHA256SUMS.txt").read_text().splitlines() == checksums, "安装器摘要不符")
     subprocess.run([installer, "-batch"], check=True, env=env, cwd=tmp, timeout=4200)
-    return tmp / "PoB2-ZH.app"
+    return tmp / ("PoB2-ZH" if win else "PoB2-ZH.app")
 
 
-def stage(resources, tmp):
+def stage(resources, tmp, windows=False):
     cfg = (ROOT / "compatibility.json").read_bytes()
     require((resources/"compatibility.json").read_bytes() == cfg, "应用与工作区兼容清单不同")
     table = json.loads(cfg)
@@ -74,8 +77,13 @@ def stage(resources, tmp):
     engine, plugin = layout["Engine"], layout["Plugin"]
     release = layout.get("Release") or plugin
     require(all(re.fullmatch(r"\d+\.\d+\.\d+", s) for s in (engine, plugin, release)), "版本号无效")
-    info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
-    require(info["CFBundleShortVersionString"] == release == info["CFBundleVersion"], "应用与运行清单的发行版本不一致")
+    if windows:
+        require((resources/"PoB2-ZH.exe").is_file() and layout["Files"].get("lua51.dll") ==
+                "b11ad41b03d7aabe379fc38c1a490cfc53d7ab7d4d99c5bfadbbb27c09883e29",
+                "Windows 启动器或原版 0.26.0 LuaJIT 不符")
+    else:
+        info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
+        require(info["CFBundleShortVersionString"] == release == info["CFBundleVersion"], "应用与运行清单的发行版本不一致")
     spec = table["versions"][table["stable"]]
     require(engine == table["stable"] and spec["status"] == "stable" and plugin == spec["plugin"]
             and layout["ABI"] == "pob2-sg-1", "未经批准的运行组合")
@@ -137,7 +145,7 @@ def plugin_snapshot(runtime, profile, package=None):
     session = profile/"plugin-test"
     session.mkdir()
     (session/"modules.bin").write_bytes(data)
-    return dict(POB2_SESSION=str(session), POB2_MODULE_HASH=hashlib.sha256(data).hexdigest(),
+    return dict(POB2_SESSION=session.as_posix(), POB2_MODULE_HASH=hashlib.sha256(data).hexdigest(),
                 POB2_ADDONS="1", POB2_TEST_PLUGINS="1",
                 POB2_TEST_IMPORT="1" if "Adapter/CalcFixes/ImportRewards" in files else "0",
                 POB2_TEST_CRAFT="1" if "Adapter/CalcFixes/CraftMain" in files else "0",
@@ -146,7 +154,7 @@ def plugin_snapshot(runtime, profile, package=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用")
+    parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用或 Windows 目录")
     parser.add_argument("--headless-src", type=Path, help="读取指定上游 src 的固定测试文件")
     parser.add_argument("--fixture", type=Path, help="可选的本机 XML，只读测试，不上传或输出角色数据")
     parser.add_argument("--plugin-package", type=Path, help="对旧启动器验证本地已签名的插件更新包")
@@ -156,26 +164,39 @@ def main():
         profile = tmp / "profile"
         profile.mkdir()
         env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(tmp), TMPDIR=str(tmp), LC_ALL="C")
+        win = os.name == "nt"
+        if win:
+            env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATH") if k in os.environ}
+            env.update(TEMP=root, TMP=root, HOME=root, USERPROFILE=root, LOCALAPPDATA=root,
+                       APPDATA=root, PYTHONUTF8="1")
         headless(tmp/"stubs", args.headless_src)
         app = args.app.resolve() if args.app else install(tmp, env)
-        native = app/"Contents/MacOS"
-        version, release = stage(app/"Contents/Resources", tmp)
-        runner = tmp / "parity"
-        subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
-                        "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
-                        "-o", runner], check=True, cwd=tmp, env=env)
+        if win:
+            version, release = stage(app, tmp, windows=True)
+            native = tmp / "original"
+            runner = [sys.executable, "-I", "-B", TOOLS/"windows_parity.py", native]
+        else:
+            native = app/"Contents/MacOS"
+            version, release = stage(app/"Contents/Resources", tmp)
+            runner = [tmp / "parity"]
+            subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
+                            "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
+                            "-o", *runner], check=True, cwd=tmp, env=env)
         for test in ("test_plugin_manager.lua", "test_gear_engine.lua", "test_plugin_panel.lua",
                      "test_cn_import.lua", "test_ninja_import.lua"):
-            subprocess.run([runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
-        env.update(PARITY_XML=str(args.fixture.resolve()) if args.fixture else ":sample:",
-                   POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile), POB2_PLUGIN=release,
-                   POB2_HEADLESS_SRC=str(tmp/"stubs"), POB2_NATIVE_PATH=str(native/"?.dylib"))
+            subprocess.run([*runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
+        env.update(PARITY_XML=args.fixture.resolve().as_posix() if args.fixture else ":sample:",
+                   POB2_TEST_TOOLS=TOOLS.as_posix(), TESTDIR=profile.as_posix(), POB2_PROFILE=profile.as_posix(), POB2_PLUGIN=release,
+                   POB2_HEADLESS_SRC=(tmp/"stubs").as_posix(),
+                   POB2_NATIVE_PATH=(native/("?.dll" if win else "?.dylib")).as_posix())
         for phase in ("original", "localized", "updated"):
             mode = "localized" if phase == "updated" else phase
             if phase == "updated":
                 env.update(plugin_snapshot(tmp/mode, profile, args.plugin_package))
-            result = subprocess.run([runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
-                                    env=dict(env, PARITY_MODE=mode), text=True, stdout=subprocess.PIPE,
+                if not args.app:
+                    require(env["POB2_TEST_CRAFT"] == "1", "候选安装器缺少涂油与增幅器")
+            result = subprocess.run([*runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
+                                    env=dict(env, PARITY_MODE=mode), encoding="utf-8", stdout=subprocess.PIPE,
                                     timeout=420)
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
             if phase == "updated":
