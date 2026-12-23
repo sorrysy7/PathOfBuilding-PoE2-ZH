@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +61,10 @@ def api(path, method="GET", payload=None, *, raw=False, missing=False):
     status = re.match(rb"HTTP/[0-9.]+ ([0-9]{3})\b", parts[0])
     code = int(status[1]) if status else 0
     if code == 404 and missing and method == "GET":
+        return None
+    if method == "POST" and path == "dispatches":
+        # A successful repository_dispatch returns HTTP 204 without JSON.
+        require(result.returncode == 0 and code == 204, "GitHub 未确认同步通知")
         return None
     require(result.returncode == 0 and 200 <= code < 300 and len(parts) == 2,
             f"GitHub 请求未成功（{method}，HTTP {code or '未知'}），请检查权限和远端状态")
@@ -131,6 +136,13 @@ def publish(head, engine, host, revision, body, temp):
         api(path, "PUT", update)
     current = branch(BRANCH)
     require(api(f"{path}?ref={current}", raw=True) == body, "发布后远端内容与已验签包不一致")
+    # Also notify on an identical retry, so a missed event can be recovered
+    # without writing another plugin revision or sharing the signing key.
+    try:
+        api("dispatches", "POST", {"event_type": "gitee-mirror"})
+    except (ReleaseError, OSError, subprocess.SubprocessError):
+        print("[警告] 插件已在 GitHub 发布并核验，但未能确认 Gitee 同步通知。可用同一修订号重试通知。",
+              file=sys.stderr)
 
 
 def build(revision, *, upload=False):

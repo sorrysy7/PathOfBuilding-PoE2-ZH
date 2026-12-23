@@ -1,6 +1,8 @@
 """Offline fixtures. All Git, Go, signer and GitHub calls are simulated."""
 import base64
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -36,6 +38,7 @@ class PublisherTests(unittest.TestCase):
                          "event": "push", "status": "completed", "conclusion": "success"}
         self.writes = []
         self.calls = []
+        self.dispatch_error = None
         self.conflict = self.corrupt_readback = self.bad_verify = False
         for name, replacement in (("ROOT", self.root), ("run", self.command)):
             mock = patch.object(feed, name, replacement)
@@ -84,6 +87,15 @@ class PublisherTests(unittest.TestCase):
             return http(self.old) if self.old is not None else http({}, 404)
         self.assertEqual(args[-2:], ("--input", "-"))
         payload = json.loads(data)
+        if path == "dispatches":
+            self.assertEqual(method, "POST")
+            self.assertEqual(payload, {"event_type": "gitee-mirror"})
+            self.writes.append("dispatch")
+            if isinstance(self.dispatch_error, Exception):
+                raise self.dispatch_error
+            if self.dispatch_error:
+                return http(b"private diagnostic", self.dispatch_error)
+            return http(b"", 204)
         self.writes.append(method)
         if method == "POST":
             self.assertEqual(path, "git/refs")
@@ -114,16 +126,33 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), package(1))
 
     def test_first_publish_and_exact_retry(self):
-        feed.build(1, upload=True)
-        self.assertEqual(self.writes, ["POST", "PUT"])
-        self.assertEqual(self.old, self.output.read_bytes())
-        feed.build(1, upload=True)
-        self.assertEqual(self.writes, ["POST", "PUT"])
+        with redirect_stderr(io.StringIO()) as log:
+            feed.build(1, upload=True)
+            self.assertEqual(self.writes, ["POST", "PUT", "dispatch"])
+            self.assertEqual(self.old, self.output.read_bytes())
+            feed.build(1, upload=True)
+            self.assertEqual(self.writes, ["POST", "PUT", "dispatch", "dispatch"])
+        self.assertEqual(log.getvalue(), "")
+
+    def test_dispatch_failure_warns_without_leaking_or_invalidating_publish(self):
+        self.tip, self.old = TIP, package(1)
+        failures = (403, 200, OSError("private diagnostic"),
+                    subprocess.TimeoutExpired("private diagnostic", 180))
+        for revision, failure in enumerate(failures, 2):
+            with self.subTest(failure=type(failure).__name__), redirect_stderr(io.StringIO()) as log:
+                self.dispatch_error = failure
+                self.writes.clear()
+                self.assertEqual(feed.build(revision, upload=True), self.output)
+                self.assertEqual(self.writes, ["PUT", "dispatch"])
+                self.assertEqual(self.old, self.output.read_bytes())
+                self.assertIn("GitHub 发布并核验", log.getvalue())
+                self.assertIn("Gitee", log.getvalue())
+                self.assertNotIn("private diagnostic", log.getvalue())
 
     def test_large_file_upgrade_uses_previous_blob_sha(self):
         self.tip, self.old = TIP, package(2)
         feed.build(3, upload=True)
-        self.assertEqual(self.writes, ["PUT"])
+        self.assertEqual(self.writes, ["PUT", "dispatch"])
         self.assertEqual(self.old, package(3))
 
     def test_reject_invalid_previous_identical_revision_conflict_or_downgrade(self):

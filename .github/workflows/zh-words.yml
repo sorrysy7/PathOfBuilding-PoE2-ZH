@@ -100,3 +100,8 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit-tree "$tree" "${parents[@]}" -m "Publish $file from $GITHUB_SHA")
           git push origin "$commit:$ref"
+      - name: 通知主分支同步国内词库
+        if: vars.GITEE_MIRROR_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST repos/sorrysy7/PathOfBuilding-PoE2-ZH/dispatches -f event_type=gitee-mirror

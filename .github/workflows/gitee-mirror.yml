@@ -1,0 +1,66 @@
+name: 同步 Gitee 国内镜像
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published, released]
+  repository_dispatch:
+    types: [gitee-mirror]
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Release events run on the tag. Relay a fixed notification to main without
+  # checking out any code or giving the tag access to the Gitee environment.
+  release-notice:
+    if: >-
+      github.repository == 'sorrysy7/PathOfBuilding-PoE2-ZH' &&
+      github.event_name == 'release' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      vars.GITEE_MIRROR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: 通知主分支核对已发布的正式版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST repos/sorrysy7/PathOfBuilding-PoE2-ZH/dispatches -f event_type=gitee-mirror
+
+  mirror:
+    if: >-
+      github.repository == 'sorrysy7/PathOfBuilding-PoE2-ZH' &&
+      github.event_name != 'release' &&
+      github.ref == 'refs/heads/main' &&
+      vars.GITEE_MIRROR_ENABLED == 'true'
+    environment: gitee-mirror
+    concurrency:
+      group: gitee-mirror-main
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: 离线检查同步逻辑
+        run: python3 -B -m unittest discover -s tools -p 'test_gitee_*.py'
+      - name: 同步公开分支、版本标签、发行说明和安装器
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--apply)
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            args+=(--verify-latest)
+          fi
+          python3 -Bu tools/gitee_mirror.py "${args[@]}"
