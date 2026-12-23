@@ -28,7 +28,11 @@ python3 tools/package.py
 
 ## 本地原包安装
 
-把以下上游文件按原文件名放在安装器可执行文件旁。安装器优先使用本地文件，缺失时联网。若要禁止联网，命令行添加 `-offline`。可加 `-batch` 在完成时直接退出。文件名、下载 URL、SHA-256 与大小限制见 [sources.go](sources.go)。
+把以下原件按原文件名放在安装器旁，或放入同目录下的 `PoB2-Sources`。安装器先读同目录文件，再读该子目录，随后检查当前用户下载缓存，仍缺文件时才联网。用户提供的文件校验失败会停止，已损坏的下载缓存可在联网模式下重建。`-offline` 禁用联网，`-batch` 完成后直接退出，`-full` 跳过旧版应用复用，仍检查本机原件缓存。
+
+运行 `PoB2-ZH-Builder -prepare windows` 可导出六个 Windows 原件。选择 `-prepare mac` 或 `-prepare both` 会多准备一个 Mac 运行库。Windows 的程序名为 `PoB2-ZH-Builder.exe`。可与 `-offline` 合用，不能和 `-reuse` 或 `-full` 合用。导出遇到已存在且内容不同的文件会停止，不覆盖该文件。
+
+文件名、精确字节数和 SHA-256 见 [sources.go](sources.go)。地址和续传逻辑见 [download.go](download.go)。升级引擎时一并复核官方 API 的附件 ID、备用地址、词表提交及长度、摘要和兼容清单。可设置 `POB_TEST_DOWNLOADS_LIVE` 为上游原件目录，再运行 `go test -count=1 -run TestReadOnlyLiveInstallSources -v .` 测试各入口。此项会联网，使用临时文件，每个大文件仅请求末尾 256 KiB，最后检查整份文件的 SHA-256。
 
 - 两个平台都需要 [PathOfBuildingCommunity-PoE2-Portable.zip](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/download/v0.26.0/PathOfBuildingCommunity-PoE2-Portable.zip)。Mac 复用其中的 Lua、字体和数据，跳过 Windows 的 EXE 和 DLL。
 - Mac 还需要 [PathOfBuilding-Mac-PoE2.dmg](https://github.com/stevschmid/PathOfBuilding-Mac/releases/download/mac-v0.1.4/PathOfBuilding-Mac-PoE2.dmg)。通过 macOS 的 hdiutil 在临时目录转换镜像，无需挂载。提取的 7 个动态库、图标、证书会再次逐一校验。运行库偏移仅适用于该版本。
@@ -36,7 +40,7 @@ python3 tools/package.py
 
 ## 词条热更新
 
-[维护流程及版本规则](hotfix/README.md) 适用于 zh.3 和独立版 1.0.0、1.1.0、1.2.0、1.2.1、1.3.0、1.3.1、1.3.2、1.4.0、1.5.0、1.6.0 和 1.7.0。词库通道只接收纯文本，工具和工作流负责校验与生成累计词表。更换客户端兼容版本时，应同步修改工作流、词表文件名、生成器和 WordPack.lua 中的版本号，保留旧客户端的发布文件。
+[维护流程及版本规则](hotfix/README.md) 适用于 zh.3 和独立版 1.0.0、1.1.0、1.2.0、1.2.1、1.3.0、1.3.1、1.3.2、1.4.0、1.5.0、1.6.0、1.7.0 和 1.7.1。词库通道只接收纯文本，工具和工作流负责校验与生成累计词表。更换客户端兼容版本时，应同步修改工作流、词表文件名、生成器和 WordPack.lua 中的版本号，保留旧客户端的发布文件。
 
 ## 维护与测试
 
@@ -48,6 +52,8 @@ python3 tools/package.py
 
 
 ## 发布插件包
+
+发行版 1.7.1 沿用 1.7.0 的插件宿主、兼容清单和签名 r3。发行版本与插件宿主版本分开维护，插件文件名仍为 `0.26.0-1.7.0.json`。改变兼容清单的任何字节都会改变签名包目标。发布新插件或词库后，需将对应更新分支从 GitHub 同步到 Gitee 并核验。jsDelivr 只作为签名插件包的备用入口。
 
 1.7.0 起，安装器内置公钥和启动检查。玩家自己构建应用不需要私钥。维护者在仓库根目录运行以下命令。第一条只在 dist 生成并验证快照。第二条会写入 GitHub 的 plugin-updates 分支，示例中的修订号应按当前通道递增。
 

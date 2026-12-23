@@ -221,7 +221,7 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 		if prev.Slot == sel.Slot {
 			other = "上一份存档"
 		} else if old, _, e := slots.Read(slots.Dir(p.root, prev.Slot), prev.Slot); e == nil {
-			other = old.Engine + " / " + old.Plugin
+			other = old.Engine + " / " + old.DisplayVersion()
 		}
 	}
 	cmd := exec.Command(exe)
@@ -251,8 +251,10 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 		}
 		cmd.Env = append(cmd.Env, "POB2_ADDONS=1", "POB2_MODULE_HASH="+digest)
 	}
+	// POB2_PLUGIN is the UI label read by already-signed r3 modules.
+	// File paths and update verification continue to use layout.Plugin.
 	cmd.Env = append(cmd.Env, "POB2_RUNTIME="+run, "POB2_PROFILE="+filepath.ToSlash(profile),
-		"POB2_PLUGIN="+layout.Plugin, "POB2_WORD_CHANNEL="+layout.Channel, "POB2_PREVIOUS="+other, "POB2_BACKUP="+p.state.Backup,
+		"POB2_PLUGIN="+layout.DisplayVersion(), "POB2_WORD_CHANNEL="+layout.Channel, "POB2_PREVIOUS="+other, "POB2_BACKUP="+p.state.Backup,
 		"POB2_SESSION="+filepath.ToSlash(dir), fmt.Sprintf("POB2_FALLBACK=%t", fallback))
 	if err = cmd.Start(); err != nil {
 		return false, err
@@ -329,7 +331,7 @@ func (p *player) lockMessage() string {
 	version := func(id string) string {
 		if _, err := hex.DecodeString(id); err == nil && len(id) == 64 {
 			if l, _, err := slots.Read(slots.Dir(p.root, id), id); err == nil {
-				return l.Plugin
+				return l.DisplayVersion()
 			}
 		}
 		return "未知"
@@ -339,7 +341,7 @@ func (p *player) lockMessage() string {
 		last = version(snapshot.state.Active.Slot)
 	}
 	if l, id, err := p.installed(); err == nil {
-		target = l.Plugin
+		target = l.DisplayVersion()
 		if s := snapshot.choose(l, id); s.Slot != id {
 			target = version(s.Slot)
 		}

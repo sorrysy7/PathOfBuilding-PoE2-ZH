@@ -118,8 +118,11 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 	root := filepath.Join(payload, "Core", core)
 	plugin := filepath.Join(payload, "Plugins", spec.Plugin)
 	var dictionary []byte
+	var dmg string
 	if detect && reuse == "" && !offline {
-		if _, e := os.Stat(filepath.Join(dir, portable.name)); os.IsNotExist(e) {
+		_, local := os.Lstat(filepath.Join(dir, portable.name))
+		_, prepared := os.Lstat(filepath.Join(dir, materialsFolder, portable.name))
+		if os.IsNotExist(local) && os.IsNotExist(prepared) {
 			reuse = priorInstallation(core)
 		}
 	}
@@ -136,7 +139,7 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 		fmt.Println("正在准备中文词库…")
 		catalogs := map[string][]byte{}
 		for _, k := range catalogOrder {
-			path, e := catalog(k).materialize(dir, temp, offline)
+			path, e := catalog(k).installSource(dir, temp, offline)
 			if e != nil {
 				return e
 			}
@@ -149,14 +152,23 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 		if err != nil {
 			return err
 		}
-		zipFile, err := portable.materialize(dir, temp, offline)
+		zipFile, err := portable.installSource(dir, temp, offline)
 		if err != nil {
 			return err
+		}
+		// Finish all network work before expanding the archive. A DMG
+		// interruption should never leave an expanded engine to rebuild.
+		if mac {
+			dmg, err = macDMG.installSource(dir, temp, offline)
+			if err != nil {
+				return err
+			}
 		}
 		fmt.Println("正在安装独立组件，原版", core, "中文插件", spec.Plugin)
 		if err = unzip(zipFile, root, res); err != nil {
 			return err
 		}
+		os.Remove(zipFile) // Only the private staging file, never the cached original.
 	}
 	if err = write(filepath.Join(payload, "compatibility.json"), cfg, 0644); err != nil {
 		return err
@@ -189,7 +201,7 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 			return err
 		}
 	}
-	if err = slots.Build(payload, core, spec); err != nil {
+	if err = slots.Build(payload, core, spec, slots.ClientVersion); err != nil {
 		return err
 	}
 	manager, targetExe := "player-windows", filepath.Join(stage, "PoB2-ZH.exe")
@@ -204,13 +216,6 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 		return err
 	}
 	if mac {
-		var dmg string
-		if reuse == "" {
-			dmg, err = macDMG.materialize(dir, temp, offline)
-		}
-		if err != nil {
-			return err
-		}
 		if err = assembleMac(dmg, stage, reuse, res); err != nil {
 			return err
 		}
@@ -228,25 +233,56 @@ func installFrom(dir string, mac, offline bool, reuse string, detect bool) error
 	}
 	return nil
 }
-func run(offline bool, reuse string, full bool) error {
+func (s source) installSource(dir, temp string, offline bool) (string, error) {
+	path, err := s.materialize(dir, temp, offline)
+	if err != nil {
+		return "", fmt.Errorf("%w\n也可在网络通畅的电脑运行 Prepare-Offline，把 %s 文件夹复制到此安装器旁。", err, materialsFolder)
+	}
+	return path, nil
+}
+
+func run(offline bool, reuse string, full bool, prepare string) error {
 	exe, e := os.Executable()
 	if e != nil {
 		return e
 	}
+	if prepare != "" {
+		if reuse != "" || full {
+			return fmt.Errorf("-prepare 不能和 -reuse 或 -full 同时使用")
+		}
+		return prepareSources(filepath.Dir(exe), prepare, offline)
+	}
 	return installFrom(filepath.Dir(exe), runtime.GOOS == "darwin", offline, reuse, !full)
 }
 func main() {
-	offline := flag.Bool("offline", false, "仅使用安装器同目录的上游文件")
+	offline := flag.Bool("offline", false, "仅使用安装器旁、PoB2-Sources 或本机缓存中的原件")
+	var prepare string
+	flag.Func("prepare", "准备离线安装文件，选择 windows、mac 或 both", func(target string) error {
+		if target == "" {
+			return fmt.Errorf("请指定目标平台")
+		}
+		prepare = target
+		return nil
+	})
 	batch := flag.Bool("batch", false, "完成后直接退出")
 	reuse := flag.String("reuse", "", "指定已有的独立版应用或文件夹，离线复用经过校验的原版")
 	full := flag.Bool("full", false, "不自动复用上次安装的原版")
 	flag.Parse()
-	fmt.Println("PoB2 简体中文 v1.7.0  |  非官方社区版")
+	fmt.Println("PoB2 简体中文 v" + slots.ClientVersion + "  |  非官方社区版")
 	fmt.Println("This product isn't affiliated with or endorsed by Grinding Gear Games in any way.")
 	fmt.Println("感谢 Openarl、Path of Building Community、Steven Schmid 和社区翻译者。")
-	err := run(*offline, *reuse, *full)
+	if *reuse == "" {
+		if cache, err := downloadCacheDir(); err == nil {
+			fmt.Println("下载缓存：", cache)
+		}
+	}
+	err := run(*offline, *reuse, *full, prepare)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "安装未完成。", err)
+		message := "安装未完成。"
+		if prepare != "" {
+			message = "离线文件准备未完成。"
+		}
+		fmt.Fprintln(os.Stderr, message, err)
 	}
 	if !*batch {
 		fmt.Print("按回车键退出。")

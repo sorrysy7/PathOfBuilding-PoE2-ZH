@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/pluginpack"
 	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
@@ -22,8 +20,6 @@ import (
 
 // Plugin reports and pending updates belong to this launcher contract, not to
 // a build or to state.json. Switching plugins must never switch a saved build.
-const feed = "https://raw.githubusercontent.com/sorrysy7/PathOfBuilding-PoE2-ZH/refs/heads/plugin-updates/"
-
 type revision struct {
 	Number int
 	Hash   string
@@ -46,7 +42,8 @@ type addons struct {
 
 func pluginsFor(root string, l slots.Layout) *addons {
 	a := &addons{target: pluginpack.Target{Engine: l.Engine, Host: l.Plugin, ABI: l.ABI, Contract: contract},
-		root: filepath.Join(root, "PluginUpdates", contract), key: pluginpack.PublicKey(), status: "idle", fetch: downloadPlugins}
+		root: filepath.Join(root, "PluginUpdates", contract), key: pluginpack.PublicKey(), status: "idle"}
+	a.fetch = a.downloadPlugins
 	if len(a.key) != ed25519.PublicKeySize || os.MkdirAll(a.root, 0700) != nil {
 		a.status = "disabled"
 		return a
@@ -141,43 +138,15 @@ func (a *addons) cleanup() {
 	}
 }
 
-func downloadPlugins(ctx context.Context, name string) ([]byte, string) {
-	// This is a single pinned GitHub endpoint, never a URL from a package.
-	client := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed+name, nil)
-	if err != nil {
-		return nil, "network"
-	}
-	req.Header.Set("Cache-Control", "no-cache")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, "network"
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, "missing"
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, "network"
-	}
-	if resp.ContentLength > pluginpack.MaxSize {
-		return nil, "invalid"
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, pluginpack.MaxSize+1))
-	if err != nil {
-		return nil, "network"
-	}
-	if len(b) > pluginpack.MaxSize {
-		return nil, "invalid"
-	}
-	return b, ""
-}
 func (a *addons) accept(data []byte, automatic bool) string {
 	b, e := pluginpack.Verify(data, a.target, a.key)
 	if e != nil {
 		return "invalid"
 	}
 	r := revision{b.Revision, slots.Digest(data)}
+	if status := downloadFloor(a.target, a.key, r); status != "" {
+		return status
+	}
 	s := a.state
 	if r.Number < s.Highest.Number {
 		return "old"
@@ -257,7 +226,7 @@ func (a *addons) control(verb string) string {
 	return status
 }
 
-// Only the HTTP request runs off the main loop. The session lock serializes
+// Fetch and compare signed candidates off the main loop. The session lock serializes
 // all state transitions, including rollback, downloads and profile changes.
 type response struct {
 	data   []byte

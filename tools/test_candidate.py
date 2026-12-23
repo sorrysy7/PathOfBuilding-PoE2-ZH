@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 from tempfile import TemporaryDirectory
@@ -71,7 +72,10 @@ def stage(resources, tmp):
     table = json.loads(cfg)
     layout = json.loads((resources / "layout.json").read_bytes())
     engine, plugin = layout["Engine"], layout["Plugin"]
-    require(all(re.fullmatch(r"\d+\.\d+\.\d+", s) for s in (engine, plugin)), "版本号无效")
+    release = layout.get("Release") or plugin
+    require(all(re.fullmatch(r"\d+\.\d+\.\d+", s) for s in (engine, plugin, release)), "版本号无效")
+    info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
+    require(info["CFBundleShortVersionString"] == release == info["CFBundleVersion"], "应用与运行清单的发行版本不一致")
     spec = table["versions"][table["stable"]]
     require(engine == table["stable"] and spec["status"] == "stable" and plugin == spec["plugin"]
             and layout["ABI"] == "pob2-sg-1", "未经批准的运行组合")
@@ -101,7 +105,7 @@ def stage(resources, tmp):
             base = original / source.relative_to(core)
             base.parent.mkdir(parents=True, exist_ok=True)
             os.link(dest, base)
-    return engine
+    return engine, release
 
 
 def verified_plugins(path):
@@ -154,7 +158,7 @@ def main():
         headless(tmp/"stubs", args.headless_src)
         app = args.app.resolve() if args.app else install(tmp, env)
         native = app/"Contents/MacOS"
-        version = stage(app/"Contents/Resources", tmp)
+        version, release = stage(app/"Contents/Resources", tmp)
         runner = tmp / "parity"
         subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-O2", TOOLS/"parity_main.c",
                         "-L", native, "-lSimpleGraphic", "-Xlinker", "-rpath", "-Xlinker", native,
@@ -163,7 +167,7 @@ def main():
                      "test_cn_import.lua", "test_ninja_import.lua"):
             subprocess.run([runner, TOOLS/test], cwd=ROOT, env=env, check=True, timeout=30)
         env.update(PARITY_XML=str(args.fixture.resolve()) if args.fixture else ":sample:",
-                   POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile),
+                   POB2_TEST_TOOLS=str(TOOLS), TESTDIR=str(profile), POB2_PROFILE=str(profile), POB2_PLUGIN=release,
                    POB2_HEADLESS_SRC=str(tmp/"stubs"), POB2_NATIVE_PATH=str(native/"?.dylib"))
         for phase in ("original", "localized", "updated"):
             mode = "localized" if phase == "updated" else phase
@@ -185,9 +189,11 @@ def main():
                 print("PASS: launcher snapshot, startup confirmation and plugin calculation parity")
             for line in result.stdout.splitlines():
                 if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t",
-                                    "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t")):
+                                    "MIRROR_WORDS\t", "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t")):
                     print(line)
             if mode == "localized":
+                require(f"CLIENT\t{release}\n" in result.stdout, "客户端显示版本不符")
+                print("PASS: client version", release, phase)
                 require("PASS\tplugin manager," in result.stdout, "未完成插件回归测试")
                 require("FIXES\t" in result.stdout, "未完成近战计算插件测试")
                 require("TREE\t" in result.stdout, "未完成全树原版对照")

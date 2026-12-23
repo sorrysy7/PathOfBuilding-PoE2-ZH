@@ -49,7 +49,7 @@ func release(t *testing.T, store, engine, plugin string) player {
 	cfg, _ := json.Marshal(slots.Table{Schema: 1, Stable: engine, Versions: map[string]slots.Spec{engine: spec}})
 	contract = slots.Digest(cfg)
 	writeTest(t, filepath.Join(d, "compatibility.json"), string(cfg))
-	if e := slots.Build(d, engine, spec); e != nil {
+	if e := slots.Build(d, engine, spec, ""); e != nil {
 		t.Fatal(e)
 	}
 	return player{root: store, source: d, bin: d}
@@ -224,5 +224,58 @@ func TestStoreAccessErrorDoesNotPromptRetry(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "读写权限") {
 		t.Fatal(err)
+	}
+}
+
+func TestClientPatchKeepsHostAndRollback(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses a local test stub for Mac Engine")
+	}
+	store := testStore(t)
+	p := release(t, store, "0.26.0", "1.7.0")
+	boot := func(want string) {
+		t.Helper()
+		writeTest(t, filepath.Join(p.bin, "Engine"), "#!/bin/sh\nprintf '%s' \"$POB2_PLUGIN\" > \"$POB2_PROFILE/version.txt\"\nprintf ready > \"$POB2_SESSION/ready\"\n")
+		if err := p.run(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(store, "Profiles", p.state.Active.Profile, "version.txt"))
+		if err != nil || string(b) != want {
+			t.Fatalf("client label %q, want %s, %v", b, want, err)
+		}
+	}
+	boot("1.7.0")
+	old := p.state.Active
+	cfg, err := os.ReadFile(filepath.Join(p.source, "compatibility.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, spec, err := slots.Parse(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := slots.Build(p.source, engine, spec, slots.ClientVersion); err != nil {
+		t.Fatal(err)
+	}
+	l, _, err := p.installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pluginsFor(store, l).target.Host != "1.7.0" || l.Channel != "0.26.0-zh.3" {
+		t.Fatal("patch changed plugin or word channel")
+	}
+	if msg := p.lockMessage(); !strings.Contains(msg, "1.7.0") || !strings.Contains(msg, slots.ClientVersion) {
+		t.Fatal(msg)
+	}
+	boot(slots.ClientVersion)
+	if p.state.Previous != old || p.state.Active.Profile == old.Profile {
+		t.Fatal("patch lost the previous profile")
+	}
+	if _, err := p.action("rollback"); err != nil {
+		t.Fatal(err)
+	}
+	boot("1.7.0")
+	if p.state.Active != old {
+		t.Fatal("could not roll back to the old host")
 	}
 }

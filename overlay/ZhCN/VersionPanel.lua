@@ -36,12 +36,12 @@ end
 -- The plugin package is handled entirely by the launcher. Polling only while
 -- the popup is visible lets an automatic check finish even if the user closes it.
 local addonNotes={
-    idle="计算修复与装备顾问一起更新，下次启动时生效。",
+    idle="功能插件一起更新，下次启动时生效。",
     checking="正在检查插件包，当前构筑不受影响。",
     staged="插件包已就绪。请保存构筑，退出后重新启动。",
-    same="插件包已是最新版本。",
+    same="未发现更新的插件包。",
     missing="暂未发布匹配此版本的插件包。",
-    network="无法连接 GitHub，已保留当前插件包。",
+    network="未能完成插件检查，已保留当前插件包。",
     invalid="插件包校验未通过，已保留当前版本。",
     old="远端版本较旧，已保留当前插件包。",
     conflict="同一修订号的内容不同，已拒绝。",
@@ -101,7 +101,7 @@ function panel.new(request)
     local session=env("POB2_SESSION")
     local previous=env("POB2_PREVIOUS")
     local backup=env("POB2_BACKUP")~=nil
-    local plugin=env("POB2_PLUGIN") or "1.7.0"
+    local client=env("POB2_PLUGIN") or "未知"
     local target="上版"
     if previous and #previous<30 and (previous=="上一份存档" or previous:match("^%d+%.%d+%.%d+ / %d+%.%d+%.%d+$")) then
         target=previous
@@ -177,7 +177,7 @@ function panel.new(request)
             self.note=notes[action]
         end
         c.engine=label(24,function()
-            return "^7原版 "..launch.versionNumber.."    ·    中文客户端 "..plugin
+            return "^7原版 "..launch.versionNumber.."    ·    中文客户端 "..client
         end)
         c.latest=button(-165,49,134,"检查原版",function()
             if self:busy() then return end
@@ -241,7 +241,7 @@ function panel.new(request)
             return "^xD7C599"..addonNotes[state.status]
         end)
         c.addonCheck=button(-119,249,226,"检查并下载插件更新",function() submit("check") end)
-        c.addonCheck.tooltipText="下载并验证计算修复、装备顾问等功能插件。\n下次启动时切换，不改动当前构筑或原版引擎。"
+        c.addonCheck.tooltipText="先查 Gitee 和 GitHub，必要时从 jsDelivr 获取签名包。\n下次启动时切换，不改动当前构筑或原版引擎。"
         local idle=c.addonCheck.enabled
         local function available()
             return idle() and addonReady() and state.pending=="-1"
@@ -305,9 +305,9 @@ function panel.new(request)
         c.cancel.shown=confirming
         c.cancel.enabled=true
         c.releases=button(-158,429,148,"中文发布页",function()
-            OpenURL("https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases")
+            OpenURL("https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH/releases")
         end)
-        c.releases.tooltipText="在浏览器打开社区版发布页。请核对版本和摘要后再安装。"
+        c.releases.tooltipText="在浏览器打开 Gitee 中文发布页。请核对版本和摘要后再安装。"
         c.releases.shown=function() return not confirm end
         c.hint=label(433,"^8F7 切换语言")
         c.hint.x=0

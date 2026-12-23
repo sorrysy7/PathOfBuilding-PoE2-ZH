@@ -37,6 +37,12 @@ def build(os_name, arch, platform):
         if mac:
             add(archive, prefix+'Install.command',
                 b'#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec ./PoB2-ZH-Builder "$@"\n', 0o755)
+            add(archive, prefix+'Prepare-Offline.command',
+                b'#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec ./PoB2-ZH-Builder -prepare menu "$@"\n', 0o755)
+        else:
+            add(archive, prefix+'Prepare-Offline.cmd',
+                b'@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                b'"%~dp0PoB2-ZH-Builder.exe" -prepare menu %*\r\nexit /b %errorlevel%\r\n')
         for key in ('README.md','BUILDING.md','compatibility.json','hotfix/README.md','NOTICE.txt','LICENSE','overlay/ZhCN/OFL.txt','overlay/ZhCN/Font.txt',
                     'licenses/Apache-2.0.txt','licenses/Go.txt','licenses/MPL-2.0.txt',
                     'licenses/PathOfBuilding-Mac.txt','licenses/PathOfBuilding-PoE2.md',

@@ -1,4 +1,4 @@
-PoB2-ZH • 简体中文社区版 1.7.0 · PoB2 0.26.0
+PoB2-ZH • 简体中文社区版 1.7.1 · PoB2 0.26.0
 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -6,7 +6,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 PoeCharm 及其他上游作者没有隶属关系，未获官方背书。
 Path of Exile、Path of Exile 2 的名称、图像、游戏数据、文本和商标归
 Grinding Gear Games 或其相应权利人所有。MIT 许可仅适用于相应软件代码。
-安装器按版本从上游获取依赖和翻译文件，在本机构建。使用前请阅读：
+安装器从上游或备用来源获取指定版本的依赖和翻译文件，核验后在本机构建。原版 ZIP 可经 SourceForge 获取，基础译文及签名插件包可经 jsDelivr 获取。请在使用前阅读以下条款。
 https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy
 https://www.pathofexile.com/developer/docs
 

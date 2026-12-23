@@ -18,6 +18,10 @@ import (
 	"strings"
 )
 
+// ClientVersion is the installer and UI release. The plugin host and its
+// signed update channel are pinned independently in compatibility.json.
+const ClientVersion = "1.7.1"
+
 const ABI = "pob2-sg-1"
 const LayoutFile = "layout.json"
 
@@ -55,11 +59,23 @@ func Parse(b []byte) (string, Spec, error) {
 
 type Layout struct {
 	Engine, Plugin, ABI, Channel string
+	Release                      string `json:",omitempty"`
 	Files                        map[string]string
 }
 
+// Older layouts used the host version as the release number. A rollback
+// must display the selected slot's version, not the new launcher's version.
+func (l Layout) DisplayVersion() string {
+	if l.Release != "" {
+		return l.Release
+	}
+	return l.Plugin
+}
+
 func (l Layout) Valid() bool {
-	return version.MatchString(l.Engine) && version.MatchString(l.Plugin) && l.ABI == ABI && channelRE.MatchString(l.Channel) && strings.HasPrefix(l.Channel, l.Engine+"-zh.") && len(l.Files) > 0
+	return version.MatchString(l.Engine) && version.MatchString(l.Plugin) &&
+		(l.Release == "" || version.MatchString(l.Release)) && l.ABI == ABI &&
+		channelRE.MatchString(l.Channel) && strings.HasPrefix(l.Channel, l.Engine+"-zh.") && len(l.Files) > 0
 }
 func Digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func fileSum(p string, dest io.Writer) (string, error) {
@@ -93,8 +109,8 @@ func sourceName(l Layout, name string) string {
 		return "Core/" + l.Engine + "/" + name
 	}
 }
-func Build(root, engine string, s Spec) error {
-	l := Layout{engine, s.Plugin, ABI, s.Channel, map[string]string{}}
+func Build(root, engine string, s Spec, release string) error {
+	l := Layout{Engine: engine, Plugin: s.Plugin, ABI: ABI, Channel: s.Channel, Release: release, Files: map[string]string{}}
 	for _, prefix := range []string{"Core/" + engine, "Plugins/" + s.Plugin} {
 		base := filepath.Join(root, filepath.FromSlash(prefix))
 		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, e error) error {

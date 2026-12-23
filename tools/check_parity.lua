@@ -98,6 +98,11 @@ if session then
 end
 check("startup")
 assert((ZhCN ~= nil) == (mode == "localized"), "Unexpected runtime in " .. mode .. " mode")
+if mode == "localized" and getenv("POB2_PLUGIN") then
+    local client = getenv("POB2_PLUGIN")
+    assert(main.controls.versionLabel.label:find("ZH "..client.."  /  PoB ",1,true), "Wrong client release")
+    output("CLIENT",client)
+end
 assert(main.userPath == profile .. "/" or main.userPath == profile, "Profile was not isolated")
 local function load(bytes)
     local ok = pcall(loadBuildFromXML, bytes, "Parity fixture")
@@ -202,6 +207,9 @@ if mode == "localized" and tools then
     runCallback("OnFrame")
     check("enable calculation fixes")
     local adjusted=capture()
+    if LoadModule("ZhCN/WordRequest").mirror then
+        run(tools.."/test_mirror_words.lua")(output)
+    end
     run(tools.."/test_tree_input.lua")(build)
     compare(adjusted,capture(),"Chinese tree input")
     run(tools.."/test_gear_preview.lua")(build, LoadModule("Adapter/GearAdvisor/Preview"))

@@ -2,19 +2,56 @@
 
 为 [Path of Building Community · PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) 添加简体中文界面、中文搜索和中英文切换。计算引擎沿用上游 **v0.26.0**。独立的计算修复插件默认启用，可在 F8 中关闭以对照原版结果。
 
-**非官方独立项目** · [下载与更新](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases) · [原版发布页](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.26.0) · [反馈问题](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/issues)
+**非官方独立项目** · [Gitee 下载](https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH/releases/tag/v1.7.1) · [GitHub 下载](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/tag/v1.7.1) · [原版发布页](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.26.0) · [反馈问题](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/issues)
 
 > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 >
 > 本项目与 Grinding Gear Games、原版社区、PoeCharm 均无隶属关系，未获官方背书。
 
+## 1.7.1 正式版 · 下载与安装
+
+**之前遇到「连接中断」的玩家，请重新下载下面的 1.7.1 安装器。** 旧安装器没有保存可恢复的下载进度。新版会保留下载缓存，之后中断时重新运行同一个安装器即可。更新插件不会替换旧安装器。
+
+| 系统 | 下载地址，任选一个 | 解压后双击 | 安装完成后打开 |
+| --- | --- | --- | --- |
+| Windows 10 / 11 x64 | [Gitee](https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/PoB2-ZH-Windows-x64.zip) · [GitHub](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/PoB2-ZH-Windows-x64.zip) | `PoB2-ZH-Builder.exe` | `PoB2-ZH\PoB2-ZH.exe` |
+| macOS 13 及以上，Apple Silicon | [Gitee](https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/PoB2-ZH-macOS-arm64.zip) · [GitHub](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/PoB2-ZH-macOS-arm64.zip) | `Install.command` | `PoB2-ZH.app` |
+
+1. 在发行页选择上表中的安装器 ZIP。标有「源代码」或「Source code」的压缩包用于开发。已有旧版时，先保存构筑、备份并完全退出旧程序。
+2. 完整解压到新的可写文件夹，Windows 推荐简短的英文路径。保留文件夹结构。请勿在压缩包内直接运行，也不要覆盖原有安装目录。
+3. 双击安装器，等待「安装完成」。安装器本身约 20 MB。首次安装还需下载 Windows 约 426 MB 或 Mac 约 713 MB，建议预留 4 GB 空间。全程无需提供游戏账号、密码或令牌。
+4. 打开新目录内生成的应用，确认左下角显示 **ZH 1.7.1**。之后本地导入、编辑和计算都能离线使用。Windows 请保留整个 `PoB2-ZH` 目录，Mac 可将应用移入「应用程序」。
+
+[校验清单 · Gitee](https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/SHA256SUMS.txt) · [校验清单 · GitHub](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/download/v1.7.1/SHA256SUMS.txt)。Windows 可在 PowerShell 运行 `Get-FileHash .\PoB2-ZH-Windows-x64.zip`，Mac 可运行 `shasum -a 256 PoB2-ZH-macOS-arm64.zip`。Windows 安装器未签名，Mac 应用使用本机签名，未经 Apple 公证。请核对来源和摘要，无需关闭安全设置。
+
+### 安装中断怎么办
+
+直接重新运行安装器。已下载的原件按 SHA-256 分开缓存，换到新目录解压也能复用。安装器会自动重试并切换来源。支持续传的服务器会从上次中断处继续，其他服务器可能需要重新传输。完整文件通过长度和 SHA-256 校验后才会用于安装。
+
+Windows 缓存位于 `%LOCALAPPDATA%\PoB2-ZH\Downloads`，Mac 缓存位于 `~/Library/Caches/PoB2-ZH/Downloads`。退出安装器后可删除这个 Downloads 文件夹来释放空间，删除会失去续传进度和本机原件缓存。请保留同级的档案和更新目录。
+
+如果多次失败，请记录出错的文件名、下载来源、进度和最后几行报错，反馈时不要附上账号、令牌或构筑存档。安装器遇到损坏的缓存会尝试重新下载。手动放入的原件校验失败时，请按提示移走对应文件后再试。
+
+### 在另一台电脑上准备离线文件
+
+1. 在自己网络通畅的电脑上解压同版本的安装器 ZIP，双击 Windows 的 `Prepare-Offline.cmd` 或 Mac 的 `Prepare-Offline.command`。
+2. 输入 `1` 为 Windows 准备，`2` 为 Mac 准备，`3` 同时准备。Windows 需要约 426 MB，Mac 或两平台合计约 713 MB。中断后运行同一个脚本即可继续。
+3. 将完整的 `PoB2-Sources` 文件夹复制到目标电脑对应平台的安装器旁。保留文件名和目录层级，再双击正常的安装程序。要强制离线安装，在解压目录的 PowerShell 运行 `.\PoB2-ZH-Builder.exe -offline`，或在 Mac 终端运行 `./Install.command -offline`。
+4. 若提示本地原件校验失败，请先移走提示中的那个文件再重试。请勿将这些第三方原件、已安装的完整程序或玩家档案随安装器公开分发。
+
+### 下载和更新来源
+
+- 原版 ZIP 和 Mac 运行库优先使用 GitHub 发布页及官方 API。ZIP 另有 [SourceForge 的独立镜像](https://sourceforge.net/projects/path-building-poe2.mirror/files/v0.26.0/)，两平台都会用到。Mac 运行库仍依赖 GitHub。五份基础翻译取自上游固定提交，可经 jsDelivr 或 GitHub API 获取。备用源不会改变版本或校验标准。
+- 插件检查先读 Gitee，再核对 GitHub。无法取得适用版本时尝试 jsDelivr。所有候选都必须通过签名、版本和兼容性检查，拒绝同修订号不同内容的冲突更新。
+- 词库先读 Gitee，需要时核对 GitHub。GitHub Raw 网络中断时再请求 GitHub API。只接受通过现有词库检查的纯文本。离线时保留本机版本。更新自动检查默认关闭。原版版本查询仍由 GitHub 提供，安装器不会自动更换计算引擎。
+
 ## 从旧版升级
 
-**请先保存构筑，完全退出旧版，再打开新目录中的程序。** 在左下角确认 **ZH 1.7.0**。若启动时提示旧版仍在运行，保存并退出后点「重试」。1.6.0 及更早版本需先安装一次 1.7.0，才能使用插件更新。
+1.7.1 改进了安装器和应用内的更新入口。已经安装 1.7.0 的玩家可以继续使用原有的插件和词库通道。要使用本次新增的下载备用入口，请在新目录安装 1.7.1。安装器会尝试复用已校验的同版引擎，升级后请先确认构筑正常，再整理旧目录。
 
 ## 插件更新
 
-**使用正式版 1.7.0 即可直接更新到插件包 r3，无需重新安装。** 从安装器内置版或 r2 更新后，按 F8 应能看到「装备升级顾问」「计算修复」「天赋规划」「角色同步」「导入导出图解」。[查看角色导入与流派分享一图流](docs/import-share.png)。
+**1.7.1 已内置 r3 的五个插件。** 按 F8 应能看到「装备升级顾问」「计算修复」「天赋规划」「角色同步」「导入导出图解」。[查看角色导入与流派分享一图流](docs/import-share.png)。
 
 - 左下角 **更新管理**（Ctrl+U），也可按 **F8 → 插件更新**。点击 **检查并下载插件更新**，验证成功后先保存构筑，正常退出再打开。查看「当前」的修订号，F8 中可查看各插件版本。
 - 五个插件和共用的 Lua 适配代码一起切换。启用自动检查后，每次启动完成时检查一次，下载成功后下一次启动生效。自动检查默认关闭。
@@ -78,27 +115,14 @@
 
 **物品页的传奇武器**。按伤害、有效生命等数值排序，或筛选“当前可用”时，物品库按当前主技能和武器组试算。指定主手时只参考主手结果。指定副手时也可看到能在副手使用的武器。列表会标出武器种类，仅单侧可用时会标出主手或副手。需要查阅其他流派的装备时，切回按名称排序并选择“不限需求”。
 
-## 独立版 1.7.0
+## 独立版 1.7.1
 
-本版包含中文插件 1.7.0、计算修复 1.2.0 和装备升级顾问 2.2.2，沿用原版引擎 0.26.0 和 zh.3 词库通道。旧版客户端继续可用。首次安装请用对应版本的安装包，发布页以实际已发布版本为准。
+本版沿用原版引擎 0.26.0、1.7.0 插件兼容接口和 zh.3 词库通道。安装目录中的插件版本号用于匹配已有签名包，应用的发行版本以左下角显示为准。
 
 - 左下角“更新管理”或 **Ctrl+U** 可检查上游版本、更新词库、备份存档、恢复快照或回退。检查原版只读取公开版本号，新版须通过适配和测试后单独发布。
 - 默认手动检查词库。开启自动更新后，启动及每隔 12 小时检查一次。可用“试用示例”离线预览词条变化。检查失败时保留可用词库。按 F7 核对英文。
 - 升级时将新安装器解压到独立目录。原版及运行库相同且通过校验时，自动复用已安装组件。首次运行会创建独立档案，完成主界面初始化后记录可用版本。回退适用于已成功运行过的独立版，在下次启动时生效。
 - [兼容清单](compatibility.json) · [词库发布](hotfix/README.md) · [构建与回归测试](BUILDING.md)
-
-## 下载与安装
-
-| 平台 | 下载 ZIP | 解压后双击 | 安装完成后打开 |
-| --- | --- | --- | --- |
-| macOS 13 及以上，Apple Silicon | [Mac 版](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/latest/download/PoB2-ZH-macOS-arm64.zip) | `Install.command` | `PoB2-ZH.app` |
-| Windows 10 / 11，64 位 x86 | [Windows 版](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/latest/download/PoB2-ZH-Windows-x64.zip) | `PoB2-ZH-Builder.exe` | `PoB2-ZH\PoB2-ZH.exe` |
-
-1. 下载对应平台的 ZIP，完整解压到可写的新文件夹。Windows 建议使用简短的英文路径。请保留文件夹内的文件结构。
-2. 双击表中的安装程序。它从 GitHub 下载固定版本的原包和社区翻译，校验 SHA-256，在当前文件夹生成中文版。首次安装约需下载 **Mac 713 MB、Windows 426 MB**，建议留出 3 GB 可用空间。无需输入游戏账号或密码。
-3. 提示安装完成后，直接打开生成的应用。Windows 请从根目录的 PoB2-ZH.exe 进入中文版。之后本地导入、编辑和计算都能离线使用。Mac 可将生成的应用移至“应用程序”。Windows 请保留整个 `PoB2-ZH` 文件夹。
-
-[校验和](https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH/releases/latest/download/SHA256SUMS.txt) · Mac 可用 `shasum -a 256 PoB2-ZH-macOS-arm64.zip`，Windows 可在 PowerShell 运行 `Get-FileHash .\PoB2-ZH-Windows-x64.zip` 比对。Mac 安装器未经 Apple 公证，生成的应用使用本机临时签名。Windows 安装器未签名。若系统提示无法验证开发者，请先确认下载来源和摘要，也可[从源码构建](BUILDING.md)。无需关闭系统安全功能。
 
 ## 导入构筑与查看结果
 
@@ -109,7 +133,7 @@
 
 ### 角色同步与导入导出图解（插件包 r3）
 
-打开一个流派，在「导入/导出」点击对应控件旁的 **?** 查看图解。按 **F8 → 导入导出图解 → 打开** 也可以浏览全部七页。角色同步和图解可分别启用或停用。若看不到新入口，请在「更新管理」确认功能插件包的当前版本为 r3 或更高，并检查 F8 中的开关。
+打开一个流派，在「导入/导出」点击对应控件旁的 **?** 查看图解。按 **F8 → 导入导出图解 → 打开** 也可以浏览全部七页。角色同步和图解可分别启用或停用。若看不到新入口，请检查 F8 中的开关。旧版用户可通过「更新管理」获取 r3 或更高版本。
 
 [手机竖屏一图流](docs/import-share.png) · [离线网页源文件](docs/import-share.html)（下载后用浏览器打开）
 
