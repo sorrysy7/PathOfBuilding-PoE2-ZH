@@ -162,7 +162,7 @@ function Rankings.scan(build, report)
         if plan.entry.current then
             local ok,without = pcall(calc, { repSlotName=name }, false)
             if ok and type(without)=="table" then
-                slot.dps = contribution(before.CombinedDPS,without.CombinedDPS)
+                slot.dps = contribution(Engine.damage(before),Engine.damage(without,before))
                 slot.ehp = contribution(before.TotalEHP,without.TotalEHP)
             end
             done = done + 1

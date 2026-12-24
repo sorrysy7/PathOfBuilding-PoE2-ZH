@@ -284,6 +284,25 @@ end
 adapt("Modules/Build", function(replace)
     replace("function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink)",
             "function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink, zhQuestRewards)")
+    local sidebar="function buildMode:AddDisplayStatList(statList, actor, actorName)"
+    replace(sidebar,sidebar..[[
+    if actor.output.SquireActive and modLib.zhSquireStats then
+        statList=modLib.zhSquireStats(self,statList,actor.output) or statList
+    end
+    ]])
+    local compare="function buildMode:CompareStatList(tooltip, statList, actor, baseOutput, compareOutput, header, nodeCount)"
+    replace(compare,compare..[[
+    if baseOutput.SquireActive and modLib.zhSquireStats then
+        statList=modLib.zhSquireStats(self,statList,baseOutput,compareOutput) or statList
+    end
+    ]])
+    local disabled="if self.calcsTab.mainEnv.player.mainSkill.activeEffect.statSet.skillFlags.disable then"
+    replace(disabled,"if not self.calcsTab.mainOutput.SquireActive and self.calcsTab.mainEnv.player.mainSkill.activeEffect.statSet.skillFlags.disable then")
+    local warnings="self:InsertItemWarnings()"
+    replace(warnings,warnings..[[
+    local notice=modLib.zhMeleeWarning and modLib.zhMeleeWarning(self)
+    if notice then InsertIfNew(self.controls.warnings.lines,notice) end
+    ]])
     local output = "-- Build calculation output tables"
     replace(output, [[LoadModule("Adapter/CalcFixes/ImportRewards").restore(self, zhQuestRewards)
     ]] .. output)
@@ -458,6 +477,17 @@ adapt("PassiveSpec", function(replace)
 end)
 
 adapt("CalcsTab", function(replace)
+    local output="function CalcsTabClass:BuildOutput(validateWeaponSets)"
+    replace(output,output..[[
+    if modLib.zhResolveSquire then modLib.zhResolveSquire(self.build) end
+    ]])
+    local dps="local modifiedDps = modified.CombinedDPS + (modified.Minion and modified.Minion.CombinedDPS or 0)"
+    replace(dps,[[
+    if modified.SquireActive or original.SquireActive then
+        if not (modified.SquireDPS and original.SquireDPS) or modified.SquireDPS<=0 then return 0,defence end
+        return original.SquireDPS/modified.SquireDPS-1,defence
+    end
+    ]]..dps)
     local block="if not hiddenByLockedAscendancyNode then"
     replace(block,[[
             local planner=modLib and modLib.zhTree

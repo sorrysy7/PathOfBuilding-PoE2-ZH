@@ -42,6 +42,7 @@ local function name(item,i)
     return rune and rune~="None" and tr(rune) or L("空孔","Empty")
 end
 local function metric(output,key)
+    if output and output.SquireActive and key=="CombinedDPS" then key="SquireDPS" end
     local value=output and output[key]
     return number(value) and value or nil
 end
@@ -178,6 +179,8 @@ end
 
 function Bench.new(owner,b,item,key,slotName,api)
     local app=owner.app
+    local linked=b.calcsTab.mainOutput.SquireActive
+    local zhDps,enDps=linked and "侍从秒伤" or "综合 DPS",linked and "Squire DPS" or "DPS"
     local c={}
     local self=setmetatable({build=b,app=app,tab=b.itemsTab,set=b.itemsTab.activeItemSet,
         key=key,controls=c,original=item,item=item,index=1,api=api},Bench)
@@ -234,7 +237,7 @@ function Bench.new(owner,b,item,key,slotName,api)
     end
     c.zhAugmentSearch=new("EditControl"):EditControl({"TOPLEFT",nil,"TOPLEFT"},{18,100,326,23},"",
         L("搜名称或效果，如 火焰抗性","Search name or modifier"),"%c",100,function() self:filter() end,nil,nil,true)
-    for i,entry in ipairs({{"NAME","名称","Name"},{"CombinedDPS","综合 DPS","Combined DPS"},{"TotalEHP","有效生命池","Effective HP"}}) do
+    for i,entry in ipairs({{"NAME","名称","Name"},{"CombinedDPS",zhDps,linked and enDps or "Combined DPS"},{"TotalEHP","有效生命池","Effective HP"}}) do
         local sort=entry[1]~="NAME" and entry[1] or nil
         local btn=button(353+(i-1)*137,100,131,L(entry[2],entry[3]),function()
             self.order=sort
@@ -258,7 +261,7 @@ function Bench.new(owner,b,item,key,slotName,api)
     end,15)
     c.aug=label(19,166,gold..L("增幅器","Augment"))
     c.mod=label(268,166,gold..L("效果  ·  悬停查看全部","Effect  /  hover for details"))
-    c.dps=label(563,166,gold..L("综合 DPS","DPS"))
+    c.dps=label(563,166,gold..L(zhDps,enDps))
     c.hp=label(671,166,gold..L("有效生命池","Effective HP"))
     for i=1,perPage do
         local function row() return self.filtered[(self.page-1)*perPage+i] end
@@ -291,7 +294,7 @@ function Bench.new(owner,b,item,key,slotName,api)
         return muted..L("悬停查看详情，红字可能未计入。应用后可按 Ctrl + Z 撤销。",
             "Red effects may be unsupported. Ctrl + Z undoes changes.")
     end,14)
-    for j,stat in ipairs({{"CombinedDPS","综合 DPS","DPS"},{"TotalEHP","有效生命池","Effective HP"},{"Armour","护甲","Armour"},
+    for j,stat in ipairs({{"CombinedDPS",zhDps,enDps},{"TotalEHP","有效生命池","Effective HP"},{"Armour","护甲","Armour"},
                           {"Life","生命","Life"},{"EnergyShield","能量护盾","ES"},{"Evasion","闪避","Evasion"}}) do
         c["total"..j]=label(18+((j-1)%3)*254,408+math.floor((j-1)/3)*25,function()
             local v0,v1=metric(self.initial,stat[1]),metric(self.current,stat[1])

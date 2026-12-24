@@ -243,7 +243,8 @@ function Manager:show(page)
         c["status"..row] = label(-229,y+2,16,function() return status(e) end,
             {"TOPRIGHT", nil, "TOPRIGHT"})
         c["summary"..row] = label(22,y+29,16,function()
-            return "^7"..text(unpack(spec.summary))
+            local summary=e.instance and e.instance.summary
+            return "^7"..text(unpack(bilingual(summary) and summary or spec.summary))
         end)
         local toggle = button(394, y-2, 90, function()
             if e.on then return text("停用", "Disable") end

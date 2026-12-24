@@ -52,6 +52,7 @@ function Report:scan()
     self.scratch=nil
     self.entries=Engine.activeSlots(b)
     self.spirit,self.maxSpirit=self:questSpirit()
+    self.squire=b.calcsTab.mainOutput.SquireActive
     self.skillHint=Engine.skillHint(b)
     self:start("scan",function(progress)
         while main.uniqueDB.loading or main.rareDB.loading or b.buildFlag do coroutine.yield() end

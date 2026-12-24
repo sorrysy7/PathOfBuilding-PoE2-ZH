@@ -1,4 +1,5 @@
 -- Simulations stay local. Only the explicit Add to Items action edits a build.
+local Engine = LoadModule("Adapter/GearAdvisor/Engine")
 local Session = LoadModule("Adapter/GearAdvisor/Session")
 local Overview = LoadModule("Adapter/GearAdvisor/Overview")
 local Card = LoadModule("Adapter/GearAdvisor/ItemCard")
@@ -219,6 +220,14 @@ function Advisor:manual(candidate)
         return gold..(s.budget and L("剩余 ","Left ") or L("已用 ","Spent "))..coin(amount).." D"..(s.unknown and L(" + 未定价"," + unknown") or "")
     end)
     c.rule=label(18,88,function()
+        local out=(s.scratch or build).calcsTab.mainOutput
+        if out.SquireActive then
+            if s.mode=="value" and Engine.damage(out) then
+                return gold..L("每 D 收益 = (侍从预估 DPS 增幅 + 骑士有效生命增幅) / 2 / 报价。",
+                    "Value = (est. Squire DPS % + Knight EHP %) / 2 / price.")
+            end
+            return (Engine.damage(out) and gold or orange)..clip(Engine.squireHint(out),w-36,15)
+        end
         if s.mode=="value" then
             return gold..L("每 D 收益 = (主技能 DPS 增幅 + 有效生命增幅) / 2 / 报价。点击价格填入神圣石数量。","Value = (skill DPS % + EHP %) / 2 / price. Click a price to enter Divines.")
         end
@@ -230,6 +239,10 @@ function Advisor:manual(candidate)
     for i,col in ipairs(cols) do
         c["head"..i]=label(col[1],116,function()
             if i==7 and s.mode=="value" then return gold..L("每 D 收益","Gain / D") end
+            if build.calcsTab.mainOutput.SquireActive then
+                if i==4 then return gold..L("侍从 DPS","Squire DPS") end
+                if i==5 then return gold..L("骑士生存","Knight EHP") end
+            end
             return gold..L(col[2],col[3])
         end,15)
     end
@@ -256,8 +269,10 @@ function Advisor:manual(candidate)
             local r=row()
             if not r then return end
             local t={}
-            local numbers=L("主技能 DPS  ","Skill DPS  ")..number(r.beforeDps).." -> "..number(r.afterDps)
-                ..L("       有效生命  ","       EHP  ")..number(r.beforeEhp).." -> "..number(r.afterEhp)
+            local numbers=(r.squire and L("侍从预估 DPS  ","Est. Squire DPS  ") or L("主技能 DPS  ","Skill DPS  "))
+                ..number(r.beforeDps).." -> "..number(r.afterDps)
+                ..(r.squire and L("     骑士有效生命  ","     Knight EHP  ") or L("       有效生命  ","       EHP  "))
+                ..number(r.beforeEhp).." -> "..number(r.afterEhp)
             t.summary=label(20,26,numbers,16)
             local reason=#r.warnings>0 and table.concat(r.warnings," / ") or r.reason
             if reason then t.reason=label(20,52,orange..clip(reason,w-40,15),15) end
@@ -331,7 +346,12 @@ function Advisor:manual(candidate)
         self.dialog=nil
         s.scratch=nil
     end)
-    self.dialog=self.manager:popup(id,w,bottom+116,function() return L("手动试穿与预算","Try gear & budget") end,c,nil,nil,"close")
+    self.dialog=self.manager:popup(id,w,bottom+116,function()
+        if build.calcsTab.mainOutput.SquireActive then
+            return L("手动试穿与预算 · 侍从预估伤害 / 骑士生存","Try Knight gear · Est. Squire DPS / Knight EHP")
+        end
+        return L("手动试穿与预算","Try gear & budget")
+    end,c,nil,nil,"close")
 end
 
 function Advisor:tick()

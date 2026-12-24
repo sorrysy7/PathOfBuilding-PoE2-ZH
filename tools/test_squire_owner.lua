@@ -95,6 +95,9 @@ local want={
     linkFire=62.5,linkPct=2,bannerPct=30,
 }
 assert(env.modDB:Flag(nil,"Condition:BannerPlanted"))
+-- The first pass may run the unmodified 1.8.0 installer before applying an update.
+local linked=main.pluginManager.byId["squire-dps"].spec.version~="1.0.0"
+if linked then assert(reader.read(build).selected) end
 check(reader.read(build),want)
 check(reader.read(build),want)
 local function panel()
@@ -119,6 +122,127 @@ ui.popup.controls.close:Click()
 assert(env==build.calcsTab.mainEnv and build.buildFlag==before.flag and player.output.Life==before.life)
 assert(player.mainSkill==before.main and #env.modDB.mods.MinionModifier==before.mods)
 assert(focus.explicitModLines==before.lines and before.group==build.mainSocketGroup)
+
+-- Reproduce the cached parent DB used by getMiscCalculator. Config mods
+-- stay on its parent, while equipment and each trial allocation are local.
+local calcs=require("Modules.CalcBase")
+if linked then
+local base,cp,ce,cm=calcs.initEnv(build,"CALCULATOR")
+calcs.perform(base)
+local cache={cachedPlayerDB=cp,cachedEnemyDB=ce,cachedMinionDB=cm}
+local function trial(...)
+    local adds={}
+    for _,id in ipairs({...}) do adds[assert(build.spec.nodes[id])]=true end
+    local e=calcs.initEnv(build,"CALCULATOR",{addNodes=adds},cache)
+    calcs.perform(e,true)
+    assert(e.modDB.parent==cp and cp.mods.MinionModifier and e.modDB.mods.MinionModifier)
+    cache.env=e
+    cache.accelerate={skills=true,requirementsItems=true,requirementsGems=true}
+    return reader.read(build,e)
+end
+local cachedCount=#cp.mods.MinionModifier
+check(trial(),want)
+local tree=trial(54036,1928,26945,49088,56489)
+check(tree,{inc=135,speed=41,critBonus=15,physInc=30,nearSpeed=15,str=player.output.Str})
+-- The Idol counter applies once and must not mutate a shared modifier.
+check(trial(56489),{inc=125,speed=36,critBonus=0,physInc=0})
+check(trial(56489),{inc=125})
+check(trial(),want)
+assert(#cp.mods.MinionModifier==cachedCount)
+check(reader.read(build),want)
+assert(not reader.read(build,{}).found and not reader.native(build,{}))
+
+local function replaceItem(slot,raw)
+    local item=new("Item"):Item(raw)
+    item:BuildModList()
+    local e=calcs.initEnv(build,"CALCULATOR",{repSlotName=slot,repItem=item})
+    calcs.perform(e)
+    local r=reader.read(build,e)
+    assert(e.player.output.Str==r.str and e.player.output.Life==r.life)
+    assert(not r.native and not reader.native(build,e) and r.selected)
+    return r
+end
+local sceptre=replaceItem("Weapon 1",[[
+Rarity: RARE
+Trial
+Omen Sceptre
+Item Level: 80
+Implicits: 0
++3 to Level of all Minion Skills
+Allies in your Presence deal 11 to 55 added Attack Physical Damage
+Allies in your Presence deal 8 to 22 added Attack Cold Damage
+Allies in your Presence deal 4 to 36 added Attack Lightning Damage
+Allies in your Presence deal 4 to 44 added Attack Fire Damage
+Allies in your Presence deal 3 to 19 added Attack Chaos Damage
+Allies in your Presence have 19% increased Critical Damage Bonus
+Allies in your Presence have 25% increased Attack Speed
+Allies in your Presence have 32% increased Critical Hit Chance
+Allies in your Presence deal 66% increased Damage
++75 to Strength
++140 to maximum Life
+]])
+check(sceptre,{squireLv=23,whirlLv=21,bellLv=21,nearPhys=33,nearCold=15,nearFire=24,nearLight=20,nearChaos=11,
+    nearCritBonus=19,nearSpeed=25,nearCrit=81,nearInc=130,str=player.output.Str+75,life=player.output.Life+290})
+-- A genuine flat stat can share value and source with a partially parsed
+-- Life suffix. Keeping the per-100 bonus must not suppress a distinct line.
+local same=replaceItem("Weapon 2",[[
+Rarity: UNIQUE
+Trial
+Sacred Focus
+Item Level: 80
+Implicits: 0
+Minions deal 7% increased Damage per 100 of your maximum Life
+Minions have 2% increased Critical Hit Chance per 100 of your maximum Life
+Minions deal 7% increased Damage
+Minions have 2% increased Critical Hit Chance
+]])
+check(same,{inc=122,critInc=100,heartDmg=7,heartCrit=2})
+local ring=replaceItem("Ring 1",[[
+Rarity: RARE
+Trial
+Sapphire Ring
+Item Level: 80
+Implicits: 0
+Minions have +2% to Critical Hit Chance
+Minions deal 6 to 12 additional Attack Physical Damage
+Minions have 80% increased Critical Hit Chance
+Minions have 20% increased Critical Damage Bonus
+Minions have +10% to Critical Damage Bonus
+Minions have 12% increased Attack and Cast Speed
+Minions deal 8% increased Damage
+Minions gain 10% of their Physical Damage as Extra Fire Damage
+210% increased Critical Damage Bonus
+]])
+check(ring,{inc=67,critInc=160,critBase=4,critBonus=40,critBonusBase=20,flatPhys=18,physGainFire=20,speed=32})
+-- Life scaling, range-gated flat damage and critical modifiers feed the
+-- actual rotation once. The owner's 210% generic critical bonus stays out.
+local weapon={weaponType="Quarterstaff",aps=1.6,phys=100,crit=5,critBonusBase=20,critBonusInc=10,critBonus=32}
+local x=D.owner(sceptre)
+local away=assert(D.calc(x,weapon))
+assert(away.steps==14 and away.base==100 and away.inc==115+14*7 and away.bonus==132)
+x.near=true
+local near=assert(D.calc(x,weapon))
+assert(near.base==203 and near.inc==away.inc+130 and near.speed==away.speed+25)
+assert(math.abs(near.bonus-120*1.29)<1e-6 and near.total>away.total)
+x=D.owner(ring)
+local worn=assert(D.calc(x,weapon))
+assert(worn.base==118 and worn.bonus==210)
+assert(math.abs(worn.crit-9*(1+(160+worn.steps*2)/100))<1e-6)
+weapon.maligaro=true
+assert(D.calc(x,weapon).bonus==250)
+-- The engine stores an implicit 100% multiplier as nil on exact-one rows.
+x.bellLv,x.quality=1,0
+local lv1=assert(D.calc(x,weapon))
+assert(math.abs(lv1.impact-lv1.whirl/1.76)<0.00001)
+x.bellLv=15
+local lv15=assert(D.calc(x,weapon))
+assert(math.abs(lv15.wave-lv15.whirl/1.76)<0.00001)
+x.bell,x.bellLv=false,1
+assert(D.calc(x,weapon).impactDPS==0)
+assert(build.calcsTab.mainEnv==env and player.mainSkill==before.main and before.lines==focus.explicitModLines)
+check(reader.read(build),want)
+
+end
 
 -- Only change disposable copies, including when simulating a newer engine.
 local function read(db,skills,items)
@@ -156,6 +280,7 @@ local fake={activeEffect={level=18,quality=10,grantedEffect=data.skills.SquireCo
 db=new("ModDB"):ModDB()
 local subset=read(db,{fake})
 local static=copyTable(fake,true)
+static.socketGroup=copyTable(fake.socketGroup,true)
 static.minion=nil
 assert(read(db,{static,fake}).native and not read(db,{static}).native)
 check(subset,{found=true,native=true,squireLv=18,gemStr=85,whirlLv=17,bell=false,feeding=false,siege=false,giant=false,inc=0,nearInc=0})
@@ -165,6 +290,38 @@ assert(not read(db,{fake}).found)
 fake.socketGroup.usingSkillSet=1
 fake.socketGroup.enabled=false
 assert(not read(db,{fake}).found)
+if linked then
+-- A native actor in an unrelated group must not hide the selected estimate.
+local alternate={weaponSet=1,modDB=db,player={output=player.output,mainSkill=static,activeSkillList={static,fake}}}
+check(reader.read(build,alternate),{native=false,selected=true,found=true})
+assert(not reader.native(build,alternate))
+fake.socketGroup.enabled=true
+alternate.player.mainSkill=fake
+assert(reader.native(build,alternate))
+alternate.player.mainSkill=static
+assert(not reader.native(build,alternate))
+static.socketGroup.set2=true
+alternate.weaponSet=2
+assert(reader.read(build,alternate).selected)
+static.socketGroup.set2=false
+assert(not reader.read(build,alternate).found)
+-- Choose a non-first group by its summon or either attack. The main build
+-- and every other group must retain their own levels between previews.
+local other=gems("SquireCompanionPlayer","WhirlingAssaultPlayer","TempestBellPlayer")
+    :gsub('level="21"','level="16"'):gsub('level="20"','level="15"')
+for index=1,3 do
+    local second=other:gsub('mainActiveSkill="1"','mainActiveSkill="'..index..'"')
+    load(([=[<PathOfBuilding2>
+<Build targetVersion="0_1" className="Duelist" level="98" mainSocketGroup="2" characterLevelAutoMode="false" viewMode="TREE"/>
+<Skills activeSkillSet="1"><SkillSet id="1">%s</SkillSet></Skills>
+</PathOfBuilding2>]=]):format(gems("SquireCompanionPlayer","WhirlingAssaultPlayer")..second))
+    check(reader.read(build),{selected=true,squireLv=15,whirlLv=16,bellLv=16})
+    local e=calcs.initEnv(build,"CALCULATOR",{mainSocketGroup=1})
+    calcs.perform(e,true)
+    check(reader.read(build,e),{selected=true,squireLv=20,whirlLv=21,bell=false})
+    check(reader.read(build),{selected=true,squireLv=15,whirlLv=16,bellLv=16})
+end
+end
 local missing=reader.read({})
 assert(not missing.found and not missing.life and #missing.notes>0)
 load(([=[<PathOfBuilding2>
@@ -182,6 +339,7 @@ build.buildFlag=true
 runCallback("OnFrame")
 assert(not launch.promptMsg,launch.promptMsg)
 local fromTree=reader.read(build)
+if linked then assert(fromTree.selected==false) end
 check(fromTree,{found=true,native=false,giant=true,squireLv=20,inc=51,speed=8,critInc=0,
     gainCold=18,gainChaos=28,nearInc=64,str=build.calcsTab.mainOutput.Str})
 assert(not fromTree.heartDmg and not fromTree.heartCrit and not fromTree.nearGain)
@@ -191,5 +349,25 @@ assert(not incomplete.result and not incomplete.popup.controls.apply:IsEnabled()
 incomplete.popup.controls.whirlLv:SetText("21",true)
 assert(incomplete.result and not incomplete.plan.x.bell)
 incomplete.popup.controls.close:Click()
-output("SQUIRE_OWNER","active skill group, reflected ring, Life scaling once, presence, banner, link, native guard, isolation")
+if not linked then return output("SQUIRE_OWNER","legacy owner snapshot") end
+-- Two gated passives from The Unseen Path. Allied cast speed must not
+-- duplicate the attack bonus, and only elemental base damage gains chaos.
+for _,id in ipairs({5571,49543,53910}) do
+    local node=assert(build.spec.nodes[id])
+    node.alloc,node.allocMode=true,0
+    build.spec.allocNodes[id]=node
+end
+build.buildFlag=true
+runCallback("OnFrame")
+local gated=reader.read(build)
+check(gated,{nearSpeed=6,elemGainChaos=20})
+local mixed={weaponType="Quarterstaff",aps=1.6,phys=100,cold=50}
+local unlocked=D.owner(gated)
+unlocked.bell=false
+unlocked.gainCold,unlocked.gainChaos=0,0
+local elemental=assert(D.calc(unlocked,mixed))
+unlocked.elemGainChaos=0
+local normal=assert(D.calc(unlocked,mixed))
+assert(math.abs(elemental.total/normal.total-160/150)<1e-6)
+output("SQUIRE_OWNER","selection, parent DB, trial gear, mirrored ring, Life, strength, crit, ally range, banner, native guard, isolation")
 end

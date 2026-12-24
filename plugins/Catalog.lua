@@ -4,7 +4,7 @@
 return {
     {
         id = "gear-advisor",
-        version = "2.2.2",
+        version = "2.3.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/GearAdvisor/Main",
@@ -17,7 +17,7 @@ return {
     },
     {
         id = "calc-fixes",
-        version = "1.2.0",
+        version = "1.3.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/Main",
@@ -25,13 +25,13 @@ return {
         autoStart = true,
         title = { "计算修复", "Calculation fixes" },
         summary = {
-            "补齐近战判定，按战斗配置计算条件天赋。",
-            "Melee flags and conditional passives for combat scenarios.",
+            "补齐近战判定、条件天赋及法师之血的遗产效果。",
+            "Melee flags, conditional passives and Mageblood legacies.",
         },
     },
     {
         id = "tree-planner",
-        version = "1.0.0",
+        version = "1.0.1",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/TreeMain",
@@ -72,7 +72,7 @@ return {
     },
     {
         id = "equipment-craft",
-        version = "1.1.0",
+        version = "1.1.1",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/CraftMain",
@@ -86,7 +86,7 @@ return {
     },
     {
         id = "squire-dps",
-        version = "1.0.0",
+        version = "1.1.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/SquireMain",
@@ -94,8 +94,8 @@ return {
         autoStart = true,
         title = { "侍从装备与伤害", "Squire gear & damage" },
         summary = {
-            "[F6] 独立换装，估算旋风击和风雷钟的单体秒伤。",
-            "[F6] Squire gear, Whirling Assault and Bell DPS.",
+            "[F6] 配置侍从，选择侍从主技能联动左栏、天赋和装备顾问。",
+            "[F6] Squire gear and DPS in the sidebar, tree and Gear Advisor.",
         },
     },
 }

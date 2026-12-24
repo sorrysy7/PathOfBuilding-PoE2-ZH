@@ -1,5 +1,6 @@
 -- F9 starts with the current gear. The old budget planner remains a separate
 -- dialog. Results and pending calculations are private to this open build.
+local Engine=LoadModule("Adapter/GearAdvisor/Engine")
 local Report=LoadModule("Adapter/GearAdvisor/Report")
 local Card=LoadModule("Adapter/GearAdvisor/ItemCard")
 local View={}
@@ -45,6 +46,11 @@ end
 local function pair(row)
     return "DPS "..delta(row.dps)..dim.."     "..L("有效生命 ","EHP ")..delta(row.ehp)
 end
+local function heading(col,j,squire)
+    if squire and j==3 then return L("侍从 DPS","Squire DPS") end
+    if squire and j==4 then return L("骑士生存","Knight EHP") end
+    return L(col[2],col[3])
+end
 local function choice(s)
     if s.best then return s.best end
     local a,b=s.topDamage,s.topDefence
@@ -81,6 +87,7 @@ function View:button(c,key,x,y,width,text,fn,tip,h)
     return b
 end
 function View:popup(w,h,name,c)
+    if self.report.squire then name=name..L(" · 侍从预估伤害 / 骑士生存"," · Est. Squire DPS / Knight EHP") end
     return self.owner.manager:popup(id,w,h,name,c,nil,nil,"close")
 end
 function View:close()
@@ -114,7 +121,9 @@ function View:help()
     local lines={
         L("分数越低，同部位的参考装备能带来的提升越大。","Lower scores indicate more room to upgrade within the reference pool."),
         L("比较原版可获取的传奇和稀有模板。没有可用参照时，补算同底材稀有装备。","Uses obtainable uniques and rare templates. A same-base rare fills missing slots."),
-        L("伤害分 = 当前主技能 DPS / 同槽最高 DPS × 100，现装也参与比较。","Damage score = 100 × current skill DPS / highest slot DPS, including current gear."),
+        self.report.squire and L("伤害分 = 侍从预估 DPS / 同槽最高侍从 DPS × 100，生存分使用骑士有效生命。",
+            "Damage score uses estimated Squire DPS. Survival uses the Knight's EHP.") or
+            L("伤害分 = 当前主技能 DPS / 同槽最高 DPS × 100，现装也参与比较。","Damage score = 100 × current skill DPS / highest slot DPS, including current gear."),
         L("生存分按有效生命同法计算。总分取可计算项目的平均值。","Survival uses effective hit pool (EHP). The score averages the available axes."),
         L("两项最高值可能来自不同装备。100 分仅说明这批参照没有更高数值。","Maxima may come from different items. 100 only refers to this item pool."),
         L("属性或抗性不足的方案仅表示潜力。冲突、主技能失效等不计分。","Potential includes stat or resistance gaps. Conflicts and invalid skills are excluded."),
@@ -130,6 +139,10 @@ function View:inspect(slot,row)
     local w=self.width
     if row then
         c.stats=label(20,26,17,dim..L("换上后   ","Equipping    ")..pair(row))
+        if self.report.squire and row.beforeDps and row.afterDps then
+            c.stats.label=dim..L("侍从预估 DPS  %.0f → %.0f  ","Est. Squire DPS  %.0f → %.0f  "):format(row.beforeDps,row.afterDps)
+                ..delta(row.dps)..dim..L("    骑士有效生命 ","    Knight EHP ")..delta(row.ehp)
+        end
         local reason=warning(row)
         c.warn=label(20,51,16,reason and warm..fit(reason,w-40,16) or good..L("未发现换装限制","No detected conflicts"))
     else
@@ -217,7 +230,12 @@ function View:home(c)
         local hint=report.skillHint and report.skillHint..L("    ·    已排除与主技能冲突的武器。低分优先。","    ·    Incompatible weapons excluded. Lowest scores first.")
             or L("低分优先。悬停查看装备，点击查看评分依据。橙色提示需要搭配调整。",
                 "Lowest score first. Hover for items, click for scores. Orange indicates a trade-off or requirement.")
-        c.hint=label(20,62,16,dim..fit(hint,w-40,16))
+        if report.squire then
+            local out=report.scratch.calcsTab.mainOutput
+            c.hint=label(20,62,16,(Engine.damage(out) and blue or warm)..fit(Engine.squireHint(out),w-40,16))
+        else
+            c.hint=label(20,62,16,dim..fit(hint,w-40,16))
+        end
     end
     local x=math.max(396,w-470)
     local headings={{20,"评分","Score"},{140,"部位","Slot"},{240,"当前装备","Equipped"},{x,"换装建议","Upgrade advice"},{w-215,"查看方案","Explore"}}
@@ -302,7 +320,7 @@ function View:legend(c,slot)
     local n=math.max(2,math.floor((h-259)/33))
     local x=w-537
     local headings={{20,"#","#"},{60,"装备名称 · 点击对比","Item · click to compare"},{x,"主技能 DPS","Skill DPS"},{x+105,"有效生命","EHP"},{x+201,"物理最大承伤","Phys. max hit"},{w-214,"换装条件","Requirements"},{w-90,"物品列表","Items"}}
-    for j,col in ipairs(headings) do c["h"..j]=label(col[1],149,15,gold..L(col[2],col[3])) end
+    for j,col in ipairs(headings) do c["h"..j]=label(col[1],149,15,gold..heading(col,j,self.report.squire)) end
     for i=1,n do
         local pos=(self.page-1)*n+i
         local row=rows[pos]
@@ -371,7 +389,7 @@ function View:craft(c,slot)
     c.warn=label(20,171,15,(result.blocked and warm or dim)..fit(warningText,w-40,15))
     local dx=w-350
     for i,col in ipairs({{20,"位置","Type"},{118,"目标词缀 · 可用最高档的中间值","Target mod · mid roll"},{dx,"伤害增幅","DPS"},{dx+101,"生存增幅","EHP"},{w-149,"作用","Role"}}) do
-        c["col"..i]=label(col[1],200,15,gold..L(col[2],col[3]))
+        c["col"..i]=label(col[1],200,15,gold..heading(col,i,report.squire))
     end
     local spacing=math.min(42,math.floor((h-327)/6))
     for i=1,6 do
@@ -445,6 +463,9 @@ function View:render()
         self:button(c,"rare",w-127,24,107,L("六词缀","Affixes"),function() self:select(self.index,"craft") end).locked=self.screen=="craft"
         local info=L("现装评分 ","Current score ")..rating(slot.score)..L("    伤害分 ","    Damage ")..rating(slot.damageScore)
             ..L("    生存分 ","    Survival ")..rating(slot.defenceScore)
+        if self.report.squire and not Engine.damage(self.report.scratch.calcsTab.mainOutput) then
+            info=Engine.squireHint(self.report.scratch.calcsTab.mainOutput)
+        end
         if e.base=="Weapon 1" and self.report.skillHint then info=info.."      "..self.report.skillHint end
         c.info=label(20,66,16,dim..fit(info,w-40,16))
         self:button(c,"close",w-178,h-49,158,L("返回装备评分","Back to gear"),back)

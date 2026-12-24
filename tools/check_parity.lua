@@ -277,11 +277,20 @@ if mode == "localized" and tools then
         end
         check("anointing and socketed augments")
     end
+    if main.pluginManager.byId["calc-fixes"].instance.mageblood then
+        load(sample)
+        run(tools.."/test_mageblood.lua")(load,output,switch)
+        check("Mageblood imports, variants and conditional ground")
+    end
     if main.pluginManager.byId["squire-dps"] then
         load(sample)
         run(tools.."/test_squire_gear.lua")(load,output)
         run(tools.."/test_squire.lua")(load,output,switch)
         run(tools.."/test_squire_owner.lua")(load,output)
+        if modLib.zhSquireStats then
+            run(tools.."/test_squire_live.lua")(load,output,switch)
+            run(tools.."/test_gear_squire.lua")(load,output)
+        end
         check("Squire equipment, owner and rotation")
     end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")

@@ -30,6 +30,29 @@ local function helmetConditions(env)
     if evasion>armour then db.conditions[evasionKey]=true end
 end
 
+-- In 0.28 the attack weapon table omits sceptres. CalcSetup treats every
+-- unknown replacement as two-handed and drops the Focus from previews.
+-- Give only this calculation a private lookup and restore it on errors too.
+local function previewHands(init)
+    return function(build,mode,override,specEnv)
+        local base=override and override.repItem and override.repItem.base
+        if mode~="CALCULATOR" or not base or base.type~="Sceptre" or not (base.tags and base.tags.onehand)
+            or not (override.repSlotName or ""):match("^Weapon 1") then
+            return init(build,mode,override,specEnv)
+        end
+        local target=specEnv and specEnv.env or build
+        local original=target.data
+        if original.weaponTypeInfo.Sceptre then return init(build,mode,override,specEnv) end
+        local types=setmetatable({Sceptre={oneHand=true,melee=false,flag="Sceptre"}},{__index=original.weaponTypeInfo})
+        target.data=setmetatable({weaponTypeInfo=types},{__index=original})
+        local ok,env,player,enemy,minion=pcall(init,build,mode,override,specEnv)
+        target.data=original
+        if not ok then error(env,0) end
+        env.data=original
+        return env,player,enemy,minion
+    end
+end
+
 function Fix:verified()
     if self.manager.engine~="0.28.0" then return false end
     local f=io.open("Modules/CalcActiveSkill.lua","rb")
@@ -42,12 +65,19 @@ end
 function Fix:init(app,manager)
     self.app,self.manager,self.targets,self.rows,self.count=app,manager,{},{},0
     if not self:verified() then self.unknown=true return end
+    self.mageblood=LoadModule("Adapter/CalcFixes/Mageblood").install(app,manager)
     local calcs=require("Modules.CalcBase")
     require("Modules.CalcActiveSkill")
     local create=assert(calcs.createActiveSkill)
+    -- Nothing matching a patch is not evidence of an upstream fix.
+    -- Only announce retirement for a complete, verified set of native flags.
+    local native,total=0,0
     for _,rule in ipairs(Rules.list) do
         local gem=data.skills[rule[1]]
         for index=1,#rule-2 do
+            total=total+1
+            local part=gem and gem.statSets and gem.statSets[index]
+            if part and part.baseFlags and part.baseFlags.melee then native=native+1 end
             if Rules.missing(create,gem,rule,index) then
                 if not self.targets[gem.id] then
                     self.rows[#self.rows+1]=gem
@@ -59,8 +89,23 @@ function Fix:init(app,manager)
         end
     end
     self.gains=app.zhGains
-    if self.count==0 and not self.gains then return end
+    if total>0 and native==total and self.count==0 then
+        self.retiredParts=native
+        self.summary={"近战补丁已自动停用。法师之血和条件天赋仍需此插件。",
+            "Melee fix off automatically. Keep enabled for Mageblood and passives."}
+        self.warning=manager:guard(self.id,function(build)
+            if Rules.manual(build) then
+                return L("剔骨已由原版计算。请检查「配置 → 自定义词缀」中的旧补偿，以免重复加伤。",
+                    "Eviscerate now uses native melee damage. Check Configuration > Custom Modifiers for old compensation.")
+            end
+        end)
+        modLib.zhMeleeWarning=self.warning
+    end
     self.calcs=calcs
+    require("Modules.CalcSetup")
+    self.initEnv=assert(calcs.initEnv)
+    self.initHook=previewHands(self.initEnv)
+    calcs.initEnv=self.initHook
     -- In 0.28 all 28 audited strikes carry native melee flags. Do not
     -- wrap the constructor merely because conditional passives are active.
     if self.count>0 then
@@ -90,8 +135,11 @@ function Fix:init(app,manager)
 end
 
 function Fix:shutdown()
+    if modLib.zhMeleeWarning==self.warning then modLib.zhMeleeWarning=nil end
     if self.gains then self.gains.enabled=false end
     if self.calcs and self.calcs.perform==self.performHook then self.calcs.perform=self.perform end
+    if self.calcs and self.calcs.initEnv==self.initHook then self.calcs.initEnv=self.initEnv end
+    if self.mageblood then self.mageblood:shutdown() end
     if self.hook and self.calcs.createActiveSkill==self.hook then
         self.calcs.createActiveSkill=self.original
     end
@@ -122,10 +170,13 @@ function Fix:open(page)
     local status
     if self.unknown then
         status=L("原版计算代码已变化，暂停修复。","Unverified engine. No fixes applied.")
-    elseif self.count==0 and manual then
+    elseif self.retiredParts and manual then
         status=L("原版已支持剔骨。请在配置中停用旧的手动补偿。","Eviscerate is supported. Disable old custom compensation.")
+    elseif self.retiredParts then
+        status=L("原版已接管 "..self.retiredParts.." 个近战段，近战补丁已自动停用。",
+            "Native support for "..self.retiredParts.." melee parts. Melee fix disabled automatically.")
     elseif self.count==0 then
-        status=L("近战判定使用原版计算。","Using the engine's native melee flags.")
+        status=L("未匹配到需修复的近战段，沿用原版判定。","No matching melee parts. Using native flags.")
     elseif manual then
         status=L("检测到手动补偿，已跳过剔骨。请在配置中停用临时词缀。","Manual override detected. Disable the temporary Eviscerate modifiers.")
     elseif gem and part and self.targets[gem.id] and self.targets[gem.id][part.index] then
@@ -140,6 +191,9 @@ function Fix:open(page)
         L("    本版共匹配 ","    Matched parts  ")..self.count..L(" 段。",""))
     if app.zhGainsFailed then
         c.info.label="^xFFAE70"..L("条件天赋加载失败，已保留原版计算。","Conditional passives unavailable. Using native modifiers.")
+    elseif self.retiredParts and self.mageblood and self.gains then
+        c.info.label="^8"..L("请保留计算修复，法师之血、权杖试穿和条件天赋仍在使用。",
+            "Keep Calculation fixes enabled for Mageblood, sceptres and passives.")
     elseif self.gains then
         c.info.label="^8"..L("原版已实现时自动跳过。近战判定 ","Native support takes priority. Melee parts  ")..
             self.count..L(" 段，条件天赋 ","    Conditional passives  ")..self.gains.count..L(" 条。","")

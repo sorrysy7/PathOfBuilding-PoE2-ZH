@@ -74,9 +74,9 @@ function Rules.manual(build)
     end
     local any=false
     for _,block in ipairs(cfg.customModsList or {}) do
-        if block.enabled~=false and block.text and #block.text>0 then
+        if block.text and #block.text>0 then
             any=true
-            if matches(block.text) then return true end
+            if block.enabled~=false and matches(block.text) then return true end
         end
     end
     return not any and cfg.input and cfg.input.customMods and matches(cfg.input.customMods) or false

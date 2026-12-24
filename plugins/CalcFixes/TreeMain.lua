@@ -188,6 +188,10 @@ end
 
 -- Use the full native environment per set. In 0.26.0 some support and
 -- skill predicates read activeItemSet directly even with an override.
+local function damage(out)
+    if out.SquireActive then return out.SquireDPS end
+    return out.CombinedDPS
+end
 local function calculate(b,m,groupIndex)
     local calcs=b.calcsTab.calcs
     local env=calcs.initEnv(b,"CALCULATOR",{weaponSet=m,mainSocketGroup=groupIndex})
@@ -199,10 +203,11 @@ local function calculate(b,m,groupIndex)
     local reason
     if g and g["set"..m]==false then
         reason=L("主技能未勾选此组","Skill not assigned")
-    elseif not g or not skill or skill.socketGroup~=g or not flags or flags.disable then
+    elseif not g or not skill or skill.socketGroup~=g or not flags or (flags.disable and not result.SquireActive) then
         reason=L("主技能不可用","Skill unavailable")
     end
-    return { dps=not reason and result.CombinedDPS or nil, ehp=result.TotalEHP, reason=reason }
+    if not reason and result.SquireActive and not result.SquireDPS then reason=L("请先配置 F6","Check F6") end
+    return { dps=not reason and damage(result) or nil, ehp=result.TotalEHP, reason=reason }
 end
 function T.compare(b)
     local rows={}
@@ -275,7 +280,7 @@ function T:toolbar(tab,v)
             local active=env.weaponSet or 1
             local mismatch=b.spec.allocMode>0 and active~=b.spec.allocMode
             return (mismatch and "^xF4C57C" or "^8")..(mismatch and L("此组不可用，主技能按 ","Skill unavailable, using ") or L("主技能按 ","Skill uses "))..string.rep("I",active)
-                ..L(" 组计算   ","   ").."^7DPS "..display(out.CombinedDPS).."    ^8EHP ^7"..display(out.TotalEHP)
+                ..L(" 组计算   ","   ")..(out.SquireActive and L("^7侍从 DPS ","^7Squire DPS ") or "^7DPS ")..display(damage(out)).."    ^8EHP ^7"..display(out.TotalEHP)
         end)
     end
     local x,y=v.x+6,v.y+4
@@ -324,7 +329,7 @@ function T:open()
     label("explain",22,56,L("^8同一主技能，分别使用每组的装备和天赋。切换后可在树上加点。","^8Same main skill, each set's own equipment and passives."))
     label("a",22,90,L("^8武器组","^8Set"))
     label("b",133,90,L("^8专属点数","^8Points"))
-    label("d",248,90,L("^8主技能 DPS","^8Skill DPS"))
+    label("d",248,90,b.calcsTab.mainOutput.SquireActive and L("^8侍从 DPS","^8Squire DPS") or L("^8主技能 DPS","^8Skill DPS"))
     label("e",436,90,L("^8有效生命池","^8EHP"))
     for m,row in ipairs(rows) do
         local y=120+(m-1)*35

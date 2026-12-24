@@ -1,6 +1,7 @@
 -- Rebuild a proposed loadout from the live build plus a list of chosen rows.
 -- Only the upstream CALCULATOR path is used. SaveDB reparses live items and
 -- CompareEntry changes UI state, so neither is suitable for a read-only plan.
+local Engine = LoadModule("Adapter/GearAdvisor/Engine")
 local Preview = {}
 
 local function shallow(t)
@@ -100,6 +101,7 @@ end
 function Preview.build(original, steps)
     local live = original.calcsTab
     local build = {
+        zhSquireSource = original.zhSquireSource or original,
         mainSocketGroup = original.mainSocketGroup, characterLevel = original.characterLevel,
         outputRevision = original.outputRevision, data = original.data, configTab = original.configTab,
         partyTab = original.partyTab, spectreList = original.spectreList, beastList = original.beastList,
@@ -134,11 +136,14 @@ function Preview.build(original, steps)
     -- Never accumulate percentages or continue a chain on a shifted baseline.
     local last = steps[#steps]
     if last then
-        if last.afterDps then checkMetric(base.CombinedDPS, last.afterDps) end
+        assert((not not base.SquireActive)==(not not last.squire), "Preview actor changed")
+        if last.afterDps then checkMetric(Engine.damage(base), last.afterDps) end
         if last.afterEhp then checkMetric(base.TotalEHP, last.afterEhp) end
     else
         local _, reference = live:GetMiscCalculator()
-        for _, key in ipairs({"CombinedDPS", "TotalEHP", "Str", "Dex", "Int",
+        assert((not not base.SquireActive)==(not not reference.SquireActive), "Preview actor changed")
+        checkMetric(Engine.damage(base), Engine.damage(reference))
+        for _, key in ipairs({"TotalEHP", "Str", "Dex", "Int",
                 "FireResist", "ColdResist", "LightningResist"}) do
             checkMetric(base[key], reference[key])
         end

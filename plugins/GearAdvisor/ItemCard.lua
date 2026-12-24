@@ -88,6 +88,9 @@ end
 -- Two cards share a scrollbar, so a long item never overlaps those controls.
 function Card.open(owner,context,name,row,title,controls,width,top,actions)
     local current=context.scratch.itemsTab
+    if context.scratch.calcsTab.mainOutput.SquireActive then
+        title=title..L(" · 侍从预估伤害 / 骑士生存"," · Est. Squire DPS / Knight EHP")
+    end
     local paired=row and current.items[current.slots[name].selItemId]~=nil
     local column=paired and math.floor((width-66)/2) or math.min(width-52,592)
     local left=paired and 16 or math.floor((width-column-18)/2)

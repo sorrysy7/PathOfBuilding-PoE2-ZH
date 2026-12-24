@@ -1,6 +1,7 @@
 local Plan=LoadModule("Adapter/CalcFixes/SquirePlan")
 local Damage=LoadModule("Adapter/CalcFixes/SquireDamage")
 local Owner=LoadModule("Adapter/CalcFixes/SquireOwner")
+local Live=LoadModule("Adapter/CalcFixes/SquireLive")
 local Equipment=LoadModule("Adapter/GearAdvisor/Equipment")
 local P={id="squire-dps"}
 local function L(zh,en) return ZhCN.active and zh or en end
@@ -17,17 +18,46 @@ local function current(self)
 end
 function P:init(app,manager)
     self.app,self.manager=app,manager
+    self.calcs=require("Modules.CalcBase")
+    self.update=manager:guard(self.id,Live.calculate)
+    self.calcs.zhSquire=self.update
+    self.resolve=manager:guard(self.id,Live.resolve)
+    modLib.zhResolveSquire=self.resolve
+    self.stats=manager:guard(self.id,Live.stats)
+    modLib.zhSquireStats=self.stats
+    -- Power reports, native unique rankings and anoints share this accessor.
+    -- Leave explicit Full DPS groups and all player output fields intact.
+    self.power=data.powerStatList.GetFromOutput
+    self.metric=function(out,stat,...)
+        if out.SquireActive and (stat.stat=="CombinedDPS" or stat.stat=="TotalDPS"
+            or stat.stat=="FullDPS" and out.FullDPS==nil) then
+            return out.SquireDPS or 0
+        end
+        return self.power(out,stat,...)
+    end
+    data.powerStatList.GetFromOutput=self.metric
+    local b=current(self)
+    if b then b.buildFlag=true end
 end
-function P:shutdown()
+local function detach(self)
     if self.tab then self.tab.controls.zhSquire=nil end
     self.tab,self.plan,self.popup,self.reveal,self.baseline=nil,nil,nil,nil,nil
     self.items,self.result,self.gear=nil,nil,nil
+end
+function P:shutdown()
+    if self.calcs and self.calcs.zhSquire==self.update then self.calcs.zhSquire=nil end
+    if modLib.zhResolveSquire==self.resolve then modLib.zhResolveSquire=nil end
+    if modLib.zhSquireStats==self.stats then modLib.zhSquireStats=nil end
+    if data.powerStatList.GetFromOutput==self.metric then data.powerStatList.GetFromOutput=self.power end
+    local b=current(self)
+    if b then b.buildFlag=true end
+    detach(self)
 end
 function P:tick()
     local b=current(self)
     local tab=b and b.itemsTab
     if self.tab~=tab then
-        self:shutdown()
+        detach(self)
         if not tab then return end
         self.tab=tab
         self.plan=Plan.load(b)
@@ -100,10 +130,17 @@ function P:open()
     local b=current(self)
     if not b then return self.app:OpenMessagePopup(title(),L("请先打开任意流派。","Open a build first.")) end
     if Owner.native(b) then return nativeNotice(self) end
-    if not self.plan then self.plan=Plan.example() end
+    local o=Owner.read(b)
+    local saved=Plan.load(b)
+    self.plan=saved or Plan.example()
+    if o.selected or (o.found and self.plan.source=="owner") then
+        Live.bind(self.plan,o,not saved)
+    end
     refresh(self,b)
     self.baseline=self.baseline or (self.result and self.result.total)
-    self:show(b,1)
+    if self.plan.x.whirlLv<1 then
+        self:show(b,2,L("未读到旋风击，请在同组加入宝石，或手填实际等级。","Add Assault in this group or enter its level."))
+    else self:show(b,1) end
 end
 
 function P:show(b,page,message)
@@ -139,7 +176,8 @@ function P:show(b,page,message)
         c["page"..i].locked=page==i
     end
     c.source=label(512,32,gold..(plan.source=="guide" and L("骑士加成  /  攻略示例","Owner  /  Guide example")
-        or L("骑士加成  /  本地快照","Owner  /  Local snapshot")))
+        or plan.origin and L("骑士加成  /  随角色更新","Owner  /  Linked")
+        or L("骑士加成  /  已存快照","Owner  /  Saved snapshot")))
     c.owner=btn(20,492,125,L("读取当前骑士","Read Knight"),function()
         local o=Owner.read(b)
         if o.native then return nativeNotice(self) end
@@ -148,14 +186,12 @@ function P:show(b,page,message)
             o.whirlLv=0
             message=L("未读到旋风击，请先在战斗条件填写等级。","Enter the missing Assault level in Combat.")
         end
-        plan.x,plan.source=Damage.owner(o),"owner"
-        plan.x.quality=o.quality or 0
-        plan.x.bell=o.bellLv~=nil
-        plan.notes=o.notes
+        Live.bind(plan,o,true)
+        plan.x.near=false
         if o.whirlLv==0 then redraw(2,message)
         else redraw(3,L("请核对加成，战斗增益需重新勾选。","Check the values and enable combat buffs.")) end
     end)
-    c.owner.tooltipText=L("只替换加成和战斗条件，保留侍从装备。骑士换装后请重新读取。","Refresh bonuses and conditions. Keeps Squire gear.")
+    c.owner.tooltipText=L("保留侍从装备，重置手动修正和战斗条件。应用后骑士加成自动更新。","Refresh bonuses and conditions. Keeps Squire gear.")
     c.reset=btn(153,492,115,L("攻略示例","Example"),function()
         self.plan=Plan.example()
         redraw(1)
@@ -166,16 +202,19 @@ function P:show(b,page,message)
     end)
     c.pin.enabled=function() return self.result~=nil and not next(invalid) end
     c.apply=btn(582,492,148,L("应用到此流派","Apply to build"),function()
+        Live.capture(plan)
         Plan.save(b,plan)
-        redraw(page,L("已应用。请保存流派以保留此方案。","Applied. Save your build to keep the plan."))
+        redraw(page,L("已应用。选择侍从主技能查看左栏和装备顾问，保存流派以保留方案。","Applied. Save your build to keep the plan."))
     end)
-    c.apply.enabled=function() return not next(invalid) and not self.missing and x.whirlLv>=1 end
-    c.apply.tooltipText=L("单独保存侍从方案，骑士装备和总秒伤保持原样。","Stores a separate plan. Does not change Knight gear or Full DPS.")
+    local guideOnly=plan.source=="guide" and b.calcsTab.mainOutput.SquireActive
+    c.apply.enabled=function() return not guideOnly and not next(invalid) and not self.missing and self.result~=nil end
+    c.apply.tooltipText=L("选择侍从主技能后，左栏、天赋和装备顾问跟随本方案。骑士装备不变。","Select Squire for sidebar, tree and advisor estimates. Keeps Knight gear.")
     c.close=btn(738,492,94,L("关闭","Close"),close)
     c.notice=label(20,461,function()
         if next(invalid) then return amber..L("请输入有效数值，次数和等级需为整数。","Check inputs. Levels and hit counts must be integers.") end
         if self.missing then return amber..L("列表中的物品已移除或更换了底材。请重新选择带 * 的部位。","Missing or replaced items. Re-select slots marked *.") end
-        return message and mint..message or "^8"..L("试算不会替换骑士装备。应用后请保存流派。","Preview only. Apply, then save the build to keep your settings.")
+        if guideOnly then return amber..L("正在查看攻略示例。先点「读取当前骑士」再应用。","Guide only. Read Knight before applying.") end
+        return message and mint..message or "^8"..L("点击「应用到此流派」联动左栏、天赋和装备顾问。关闭放弃未应用的改动。","Apply to update the sidebar, tree and advisor. Close discards pending changes.")
     end,15)
     if page==1 then
         self:slots(b,c,redraw)
@@ -199,7 +238,7 @@ function P:show(b,page,message)
         c.levels.tooltipText=L("按技能标签推算，长杖的打击等级只加给旋风击。","By tags. Strike levels affect Whirling Assault alone.")
         c.waves.tooltipText=L("每轮一口钟，0 至 10 次。按钟已受击次数估计品质加成。","0-10 hits on one bell. Quality uses preceding hits.")
     elseif page==3 then
-        c.help=label(20,65,gold..L("常驻不含每百血与在场加成。数值均可修正。","Base excludes per-life and proximity bonuses."),15)
+        c.help=label(20,65,gold..L("骑士联动时按差值保留手动修正。","Base excludes per-life and proximity bonuses."),15)
         edit(ownerFields)
         c.gemStr.tooltipText=L("示例未计辅助的力量贡献。若确认单力量辅助生效，可填 50。","Example excludes support requirements. Enter 50 if a pure STR support counts.")
         c.ownerNote=label(20,419,"^8"..L("战旗按攻击总增和攻速提高等值估算。","Banner assumes equal more damage and increased speed."),14)

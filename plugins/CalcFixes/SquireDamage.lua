@@ -10,6 +10,12 @@ function M.example()
         life=6917, str=514, squireLv=20, gemStr=0, inc=115, speed=36, critInc=98,
         heartDmg=7, heartCrit=2, gainCold=18, gainChaos=28,
         nearInc=146, nearSpeed=15, nearCrit=49, nearFire=27, nearLight=35, nearGain=20,
+        critBase=0, critBonus=0, critBonusBase=0, nearCritBase=0, nearCritBonus=0, nearCritBonusBase=0,
+        neverCrit=false, noCritBonus=false, physInc=0, eleInc=0, chaosInc=0,
+        nearPhysInc=0, nearEleInc=0, nearChaosInc=0, nearPhys=0, nearCold=0, nearChaos=0,
+        flatPhys=0, flatFire=0, flatCold=0, flatLight=0, flatChaos=0,
+        gainPhys=0, gainFire=0, gainLight=0, nearGainPhys=0, nearGainFire=0, nearGainCold=0,
+        nearGainLight=0, nearGainChaos=0, physGainFire=0, physGainCold=0, physGainLight=0, elemGainChaos=0,
         linkFire=62.5, linkPct=2, bannerPct=30,
         whirlLv=21, bellLv=21, quality=20, feeding=true, giant=true, siege=true,
         near=true, link=true, isolated=false, banner=false, intimidate=false, onslaught=false,
@@ -78,8 +84,14 @@ function M.calc(x,g,skills)
     local cap=x.bell and min(stat(bell,"bell_hit_limit"),ceil(window/interval),x.hits*spins) or 0
     local waves=min(cap,x.waves)
     local critInc=x.critInc+steps*x.heartCrit+near("nearCrit")+gear("critInc")
-    local chance=min(100,max(0,(gear("crit")+gear("critBase"))*ratio(critInc)+x.weakness))
-    local bonus=g.maligaro and 250 or (100+gear("critBonus"))
+    local critBase=gear("crit")+gear("critBase")+(x.critBase or 0)+near("nearCritBase")
+    local chance=x.neverCrit and 0 or min(100,max(0,critBase*ratio(critInc)+x.weakness))
+    local baseBonus=(x.critBonusBase or 0)+near("nearCritBonusBase")
+    local incBonus=(x.critBonus or 0)+near("nearCritBonus")
+    -- Gear.critBonus already includes the product of its own flat and
+    -- increased bonuses. Apply only the missing terms from the summon.
+    local bonus=x.noCritBonus and 0 or g.maligaro and 250 or (100+gear("critBonus")
+        +baseBonus*ratio(gear("critBonusInc"))+(100+gear("critBonusBase")+baseBonus)*incBonus/100)
     local critAvg=1+chance*bonus/10000
     local used=1+(x.bell and period<=8 and 1 or 0)
     local perSkill=stat(sq.statSets[1],"dynamic_minion_skills_used_in_8_seconds_damage_+%_final")
@@ -87,31 +99,42 @@ function M.calc(x,g,skills)
         *(x.siege and x.isolated and 1.25 or 1)*ratio(banner)
     local taken=ratio(x.shock+(x.intimidate and 10 or 0))
     local link=x.link and x.linkFire+x.linkPct*x.life/100 or 0
-    local flat={phys=gear("phys"),fire=gear("fire")+near("nearFire")+link,
-        cold=gear("cold"),light=gear("light")+near("nearLight"),chaos=gear("chaos")}
+    local function flatDamage(key,kind)
+        return gear(key)+(x["flat"..kind] or 0)+near("near"..kind)
+    end
+    local flat={phys=flatDamage("phys","Phys"),fire=flatDamage("fire","Fire")+link,
+        cold=flatDamage("cold","Cold"),light=flatDamage("light","Light"),chaos=flatDamage("chaos","Chaos")}
     local base=flat.phys+flat.fire+flat.cold+flat.light+flat.chaos
     -- Gains use the same unscaled base, never other gains. The random element
     -- contributes ONCE. Grouping elemental resistances assumes equal resists.
     local random=(gear("gain")+near("nearGain"))/3
-    local gain={phys=gear("gainPhys"),fire=gear("gainFire")+random,
-        cold=gear("gainCold")+x.gainCold+random,light=gear("gainLight")+random,
-        chaos=gear("gainChaos")+x.gainChaos}
+    local function extra(key)
+        return gear("gain"..key)+(x["gain"..key] or 0)+near("nearGain"..key)
+    end
+    local gain={phys=extra("Phys"),fire=extra("Fire")+random,cold=extra("Cold")+random,
+        light=extra("Light")+random,chaos=extra("Chaos")}
+    local fromPhys={fire=x.physGainFire or 0,cold=x.physGainCold or 0,light=x.physGainLight or 0}
+    local typed={phys=(x.physInc or 0)+near("nearPhysInc"),chaos=(x.chaosInc or 0)+near("nearChaosInc")}
+    local elemental=gear("ele")+(x.eleInc or 0)+near("nearEleInc")
     local sum,eleScale=0,0
     for _,k in ipairs({"phys","fire","cold","light","chaos"}) do
         local elem=k~="phys" and k~="chaos"
         local res=elem and x.res or (k=="phys" and x.reduction or x.chaosRes)
-        local scale=ratio(inc+gear(k.."Inc")+(elem and gear("ele") or 0))*ratio(-res)
-        local added=elem and flat.phys*gear("gainPhysAsRandom")/300 or 0
+        local scale=ratio(inc+gear(k.."Inc")+(elem and elemental or typed[k]))*ratio(-res)
+        local added=elem and flat.phys*(gear("gainPhysAsRandom")/3+fromPhys[k])/100
+            or k=="chaos" and (flat.fire+flat.cold+flat.light)*(x.elemGainChaos or 0)/100 or 0
         sum=sum+(flat[k]+base*gain[k]/100+added)*scale
         if elem then eleScale=eleScale+scale/3 end
     end
     local hit=sum*critAvg*more*taken
-    local whirl=hit*w.baseMultiplier
-    local slam=hit*impact.levels[bl].baseMultiplier
+    -- PoB omits a multiplier of exactly 1 (e.g. level 1 bell impact
+    -- and level 15 shockwave). Match CalcOffence's native fallback.
+    local whirl=hit*(w.baseMultiplier or 1)
+    local slam=hit*(impact.levels[bl].baseMultiplier or 1)
     -- Mean of 0..n-1 preceding hits on a fresh bell. Ignore other attackers.
     local q=x.quality*be.qualityStats[1][2]
     local extra=flat.phys*x.ailments*stat(wave,"tempest_bell_physical_damage_%_as_elemental_per_ailment")/100
-    local shock=(sum+extra*eleScale)*critAvg*more*taken*wave.levels[bl].baseMultiplier*ratio(q*max(0,waves-1)/2)
+    local shock=(sum+extra*eleScale)*critAvg*more*taken*(wave.levels[bl].baseMultiplier or 1)*ratio(q*max(0,waves-1)/2)
     local rate=min(100,max(0,x.uptime))/100/period
     local a,d,t=whirl*spins*x.hits*rate,(x.bell and slam or 0)*rate,shock*waves*rate
     return {total=a+d+t,whirlDPS=a,impactDPS=d,waveDPS=t,whirl=whirl,impact=slam,wave=shock,

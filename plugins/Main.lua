@@ -53,6 +53,17 @@ function ui.attach(app)
         if not okCraft then self.zhAnointCompatFailed = true end
         self.pluginManager=LoadModule("Adapter/Manager").new(self,self.userPath)
         local manager=self.pluginManager
+        -- Install below the optional calc-fix hooks. They can then be
+        -- switched independently in any order. Only the enabled Squire
+        -- plugin supplies a callback, including for throwaway previews.
+        local calcs=require("Modules.CalcBase")
+        require("Modules.CalcPerform")
+        local perform=assert(calcs.perform)
+        calcs.perform=function(env,...)
+            local result=perform(env,...)
+            if calcs.zhSquire then calcs.zhSquire(env) end
+            return result
+        end
         manager:start()
         c.forkLabel=nil
         c.versionLabel.x=144

@@ -84,12 +84,29 @@ toggle(false)
 assert(equal(baseline,build.calcsTab.mainOutput.TotalDPS))
 toggle(true)
 assert(not entry.instance.targets[id])
+local function notice()
+    for _,line in ipairs(build.controls.warnings.lines) do
+        if line:find("剔骨",1,true) and line:find("自定义词缀",1,true) then return true end
+    end
+end
+local current=entry.spec.version=="1.3.0" or entry.instance.retiredParts
+if current then
+    assert(entry.instance.retiredParts==28 and notice())
+    local menu=manager:show()
+    assert(menu.controls.summary2.label():find("自动停用",1,true))
+    main:ClosePopup()
+    toggle(false)
+    assert(not modLib.zhMeleeWarning and not notice())
+    toggle(true)
+    assert(notice() and equal(baseline,build.calcsTab.mainOutput.TotalDPS))
+end
 local tab=build.configTab
 tab.configSets[tab.activeConfigSetId].customModsList[1].enabled=false
 tab:BuildModList()
 build.buildFlag=true
 frame()
 assert(build.calcsTab.mainOutput.TotalDPS<baseline)
+if current then assert(not notice()) end
 assert(bit.band(build.calcsTab.mainEnv.player.mainSkill.skillCfg.flags,ModFlag.Melee)~=0)
 -- With all reviewed parts handled upstream, even switching the plugin
 -- must not replace createActiveSkill or mutate the shared skill tables.
@@ -111,6 +128,10 @@ assert(prior==calcs.createActiveSkill and equal(build.calcsTab.mainOutput.TotalD
 assert(manager:open("calc-fixes"))
 frame()
 assert(main.popups[1].controls.status.label:find("原版",1,true))
+if current then
+    assert(main.popups[1].controls.status.label:find("自动停用",1,true))
+    assert(main.popups[1].controls.info.label:find("法师之血",1,true))
+end
 main:ClosePopup()
 return count
 end

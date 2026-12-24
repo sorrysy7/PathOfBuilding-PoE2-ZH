@@ -472,7 +472,7 @@ function A:open(b,item,index)
     end)
     controls.oilSlot.selIndex=index
     db.oilSlot=controls.oilSlot
-    for i,row in ipairs({{"TotalDPS",L("命中 DPS","Hit DPS")},{"CombinedDPS",L("综合 DPS","Combined DPS")},{"TotalEHP",L("有效生命池","Effective HP")}}) do
+    for i,row in ipairs({{"TotalDPS",L("命中 DPS","Hit DPS")},{"CombinedDPS",b.calcsTab.mainOutput.SquireActive and L("侍从秒伤","Squire DPS") or L("综合 DPS","Combined DPS")},{"TotalEHP",L("有效生命池","Effective HP")}}) do
         controls[row[1]]=new("ButtonControl"):ButtonControl(tl,{w-365+(i-1)*119,22,115,22},row[2],function()
             db:SetSortMode(row[1])
         end)

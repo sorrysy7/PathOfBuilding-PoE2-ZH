@@ -1,7 +1,7 @@
 -- One candidate in one slot at a time. The caller owns the build preview.
 -- Never equip anything, write to the item library or sort the caller's rows.
 local Weapons = LoadModule("Adapter/WeaponRules")
-local Engine = {skillHint=Weapons.skillHint}
+local Engine = {}
 
 local function text(zh, en)
     return ZhCN and ZhCN.active == false and en or zh
@@ -20,6 +20,33 @@ local suffixes = { "", " Swap", " Set 3" }
 
 local function finite(n)
     return type(n) == "number" and math.abs(n) < math.huge
+end
+
+-- A comparison always uses the same actor on both sides. A missing Squire
+-- estimate must never fall through to the Knight's unrelated CombinedDPS.
+function Engine.damage(out, before)
+    if (before or out).SquireActive then
+        if out.SquireActive and finite(out.SquireDPS) then return out.SquireDPS end
+        return nil
+    end
+    return out.CombinedDPS
+end
+
+function Engine.skillHint(build)
+    local out=build.calcsTab.mainOutput
+    if not (out and out.SquireActive) then return Weapons.skillHint(build) end
+end
+
+function Engine.squireHint(out)
+    local dps=Engine.damage(out)
+    if not dps then
+        return text("侍从伤害暂不可用，仍可比较骑士生存。","Squire DPS unavailable. Knight EHP only. ")
+            ..(out.SquireNote or text("请按 F6 核对技能和武器。","Check skills and weapon in F6."))
+    end
+    local sample=out.SquireExample and text("（含示例装备）"," (example gear)") or ""
+    local ehp=finite(out.TotalEHP) and ("%.0f"):format(out.TotalEHP) or "--"
+    return text("侍从预估 DPS %.0f%s   ·   骑士有效生命 %s   ·   试穿骑士装备，侍从换装请按 F6",
+        "Est. Squire DPS %.0f%s   ·   Knight EHP %s   ·   Knight gear only. F6 for Squire gear."):format(dps,sample,ehp)
 end
 
 local function change(before, after)
@@ -183,7 +210,8 @@ function Engine.evaluate(build, candidate, slotName)
             local row = {
                 key = candidate.key, item = item, label = candidate.label,
                 slot = entry.name, slotLabel = entry.label,
-                beforeDps = before.CombinedDPS, beforeEhp = before.TotalEHP,
+                squire = before.SquireActive,
+                beforeDps = Engine.damage(before), beforeEhp = before.TotalEHP,
                 beforeHit = before.PhysicalMaximumHitTaken, beforeBlock = before.BlockChance,
                 warnings = {},
             }
@@ -191,17 +219,28 @@ function Engine.evaluate(build, candidate, slotName)
             -- equipment and gem requirements, unlike the accelerated passes.
             local ok, after, skill, set = pcall(calc, { repSlotName = entry.name, repItem = item }, false)
             if ok and type(after) == "table" then
-                row.afterDps, row.afterEhp = after.CombinedDPS, after.TotalEHP
+                row.afterDps, row.afterEhp = Engine.damage(after,before), after.TotalEHP
                 row.afterHit, row.afterBlock = after.PhysicalMaximumHitTaken, after.BlockChance
                 row.dps = change(row.beforeDps, row.afterDps)
                 row.ehp = change(row.beforeEhp, row.afterEhp)
-                local source=Weapons.lostSource(build,item,entry.name)
-                if entry.base=="Weapon 1" or entry.base=="Weapon 2" then
-                    row.skillConflict=Weapons.conflict(build,entry.name,skill,set) or source
+                local source
+                if row.squire then
+                    -- This is the owner's weapon. Keep the normal item slot
+                    -- and off-hand rules, not the Squire's attack restrictions.
+                    if not after.SquireActive or set and set~=build.calcsTab.mainEnv.weaponSet then
+                        row.skillConflict=text("侍从或武器组改变","Squire or weapon set changed")
+                    elseif row.beforeDps and not row.afterDps then
+                        source=after.SquireNote or text("侍从伤害不可用","Squire DPS unavailable")
+                    end
+                else
+                    source=Weapons.lostSource(build,item,entry.name)
+                    if entry.base=="Weapon 1" or entry.base=="Weapon 2" then
+                        row.skillConflict=Weapons.conflict(build,entry.name,skill,set) or source
+                    end
                 end
                 local incompatible = row.skillConflict or source or conflict(build, item, entry, active)
-                if not incompatible and finite(before.CombinedDPS) and before.CombinedDPS > 0
-                        and (not finite(after.CombinedDPS) or after.CombinedDPS <= 0) then
+                if not row.squire and not incompatible and finite(row.beforeDps) and row.beforeDps > 0
+                        and (not finite(row.afterDps) or row.afterDps <= 0) then
                     incompatible = text("主技能失效", "Main skill disabled")
                 end
                 row.hard = incompatible ~= nil

@@ -87,6 +87,22 @@ return function(build)
     config:SelectControl(oldConfigFocus)
     search:SetText(oldQuery,true)
     build.viewMode="TREE"
+    if main.zhMagebloodBridge then
+        local items=build.itemsTab
+        local db=items.controls.uniqueDB
+        local previousFocus=items.selControl
+        local box=db.controls.search
+        local query=box.buf
+        build.viewMode="ITEMS"
+        items:SelectControl(box)
+        box:SetText("",true)
+        for _,cp in ipairs({0x6CD5,0x5E08,0x4E4B,0x8840}) do commit(cp) end
+        runCallback("OnFrame")
+        assert(box.buf=="法师之血", "Unique search lost IME input")
+        box:SetText(query,true)
+        items:SelectControl(previousFocus)
+        build.viewMode="TREE"
+    end
     bridge:detach()
     bridge:detach()
     assert(detached and main.OnChar == oldOnChar)

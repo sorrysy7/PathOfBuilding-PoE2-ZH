@@ -53,6 +53,11 @@ local function searchFocused(app)
         return field and field.hasFocus or false
     end
     local build = app.modes and app.modes.BUILD
+    if build and build.viewMode == "ITEMS" then
+        local db = build.itemsTab and build.itemsTab.controls.uniqueDB
+        local field = db and db.controls and db.controls.search
+        return field and field.hasFocus
+    end
     if build and build.viewMode == "CONFIG" then
         local field = build.configTab and build.configTab.controls.search
         return field and field.hasFocus

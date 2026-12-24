@@ -1,29 +1,69 @@
--- Read the last completed main calculation only. Never build a new skill,
--- change the selected weapon set or reuse another minion's calculated output.
+-- Read one completed calculation, including an isolated calculator preview.
+-- Never build a new skill, change the selected weapon set or reuse another
+-- minion's calculated output.
 local function note(out,text)
     out.notes[#out.notes+1]=text
 end
 
+local lineKinds={"explicitModLines","implicitModLines","runeModLines","enchantModLines"}
+local function activeLine(item,line)
+    return not line.disabled and not line.bonded and (not item.CheckModLineVariant or item:CheckModLineVariant(line))
+end
+
+-- An ordinary modifier can have the same value and source as the partial
+-- Life parse. Reserve its genuine occurrences before filtering one spurious row.
+local function scaled(item,name,value)
+    local keep=0
+    for _,key in ipairs(lineKinds) do
+        for _,line in ipairs(item[key] or {}) do
+            if not line.extra and activeLine(item,line) then
+                for _,m in ipairs(line.modList or {}) do
+                    local child=m.name=="MinionModifier" and m.type=="LIST" and m.value.mod
+                    if child and child.name==name and child.type=="INC" and child.value==value and not child[1] then
+                        keep=keep+1
+                    end
+                end
+            end
+        end
+    end
+    return {value=value,keep=keep}
+end
+local function partial(excluded,m,child)
+    local source=excluded[m.source]
+    local entry=child and source and source[child.name]
+    if not entry or m.name~="MinionModifier" or child.type~="INC" or child[1] or entry.value~=child.value then return false end
+    if entry.keep>0 then entry.keep=entry.keep-1 return false end
+    source[child.name]=nil
+    return true
+end
+
 -- Keep Life-scaled affixes separate so editing Life in the preview works.
--- 0.26 leaves the "per 100 of your maximum Life" suffix unparsed.
+-- 0.28 leaves the "per 100 of your maximum Life" suffix unparsed.
 local function equipment(player,out)
     local excluded={}
     for _,item in pairs(player.itemList or {}) do
-        for _,key in ipairs({"explicitModLines","implicitModLines","runeModLines","enchantModLines"}) do
+        for _,key in ipairs(lineKinds) do
             for _,line in ipairs(item[key] or {}) do
-                if not line.disabled and not line.bonded and (not item.CheckModLineVariant or item:CheckModLineVariant(line)) then
+                if activeLine(item,line) then
                     local text=(line.line or ""):lower()
                     local dmg=tonumber(text:match("^minions deal (%d+)%% increased damage per 100 of your maximum life$"))
                     local crit=tonumber(text:match("^minions have (%d+)%% increased critical hit chance per 100 of your maximum life$"))
                     local gain=tonumber(text:match("^companions in your presence gain (%d+)%% of damage as extra damage of a random element$"))
-                    if gain then out.nearGain=(out.nearGain or 0)+gain end
+                    -- Fall back only on unparsed Presence lines. A future full
+                    -- parse must not duplicate a native ExtraAura entry.
+                    if line.extra or not line.modList or not line.modList[1] then
+                        if gain then out.nearGain=(out.nearGain or 0)+gain end
+                        local chaos=tonumber(text:match("^companions in your presence gain (%d+)%% of damage as extra chaos damage$"))
+                        if chaos then out.nearGainChaos=(out.nearGainChaos or 0)+chaos end
+                    end
                     if dmg or crit then
                         if dmg then out.heartDmg=(out.heartDmg or 0)+dmg end
                         if crit then out.heartCrit=(out.heartCrit or 0)+crit end
                         if item.modSource then
                             local src=excluded[item.modSource] or {}
                             excluded[item.modSource]=src
-                            src[dmg and "Damage" or "CritChance"]=dmg or crit
+                            local name=dmg and "Damage" or "CritChance"
+                            src[name]=scaled(item,name,dmg or crit)
                         end
                     end
                 end
@@ -42,27 +82,45 @@ local function static(mod)
     end
     return true
 end
+local ownerStats={"MinionModifier","ExtraAura","StrengthAddedToCompanions","StrengthAddedToMinions",
+    "HalfStrengthAddedToMinions","Magnitude","AuraEffect"}
+local damageTypes={Phys="Physical",Fire="Fire",Cold="Cold",Light="Lightning",Chaos="Chaos"}
+
 local function modifiers(env,out,excluded)
     local owner=new("ModDB"):ModDB()
-    -- The standalone rotation applies the banner only when the Squire is
-    -- explicitly in range. Never fold the same aura into its base speed.
+    -- The standalone rotation applies the banner only when explicitly in range.
     local banner=data.skills.WarBannerPlayer
     local source=banner and banner.modSource or "Skill:WarBannerPlayer"
-    for _,name in ipairs({"MinionModifier","ExtraAura","StrengthAddedToCompanions","Magnitude","AuraEffect"}) do
-        for _,m in ipairs(env.modDB.mods[name] or {}) do
-            local child=m.type=="LIST" and m.value.mod
-            local skip=excluded[m.source]
-            if m.source~=source and (not child or child.source~=source) and
-                static(m) and (not child or static(child)) and
-                not (child and skip and skip[child.name]==child.value) then
-                owner:AddMod(m)
+    -- getMiscCalculator reuses a parent DB with config and baseline modifiers.
+    -- Match ModDB:List traversal. Never append to the original or its parent.
+    local layer=env.modDB
+    while layer and layer.mods do
+        for _,name in ipairs(ownerStats) do
+            for _,m in ipairs(layer.mods[name] or {}) do
+                local child=m.type=="LIST" and m.value.mod
+                if m.source~=source and (not child or child.source~=source) and static(m)
+                        and not partial(excluded,m,child) then
+                    if not child or static(child) then
+                        owner:AddMod(m)
+                    elseif name=="MinionModifier" and child.name=="Damage" and child.type=="INC"
+                            and not child[2] and child[1].type=="Multiplier" and child[1].actor=="player"
+                            and child[1].var=="IdolsInEquipment" then
+                        -- Idolatry counts the Knight's socketed idols. Resolve
+                        -- only this equipment counter on a disposable copy.
+                        local copy=copyTable(m)
+                        copy.value.mod[1]=nil
+                        copy.value.mod.value=child.value*env.modDB:GetMultiplier("IdolsInEquipment")
+                        owner:AddMod(copy)
+                    end
+                end
             end
         end
+        layer=layer.parent
     end
     local skill=data.skills.SquireCompanionPlayer
     local summoner={skillTypes=skill and skill.skillTypes or {[SkillType.Companion]=true,[SkillType.Minion]=true}}
     local attack={flags=ModFlag.Attack+ModFlag.Hit+ModFlag.Melee+ModFlag.Area,keywordFlags=KeywordFlag.Attack+KeywordFlag.Hit,
-        skillTypes={[SkillType.Attack]=true,[SkillType.Melee]=true,[SkillType.Area]=true}}
+        skillTypes={[SkillType.Attack]=true,[SkillType.Melee]=true,[SkillType.Area]=true,[SkillType.Hit]=true}}
     local function isolate(name,cfg)
         local db=new("ModDB"):ModDB()
         for _,row in ipairs(owner:List(cfg,name)) do
@@ -72,18 +130,44 @@ local function modifiers(env,out,excluded)
     end
     local minion=isolate("MinionModifier",summoner)
     local nearby=isolate("ExtraAura",nil)
-    out.inc=minion:Sum("INC",attack,"Damage")
-    out.speed=minion:Sum("INC",attack,"Speed")
-    out.critInc=minion:Sum("INC",attack,"CritChance")
+    local function bonuses(db,near)
+        local function field(key)
+            if near then return "near"..key:sub(1,1):upper()..key:sub(2) end
+            return key
+        end
+        out[field("inc")]=db:Sum("INC",attack,"Damage")
+        out[field("speed")]=db:Sum("INC",attack,"Speed")
+        out[near and "nearCrit" or "critInc"]=db:Sum("INC",attack,"CritChance")
+        out[field("critBase")]=db:Sum("BASE",attack,"CritChance")
+        out[field("critBonus")]=db:Sum("INC",attack,"CritMultiplier")
+        out[field("critBonusBase")]=db:Sum("BASE",attack,"CritMultiplier")
+        out[field("physInc")]=db:Sum("INC",attack,"PhysicalDamage")
+        out[field("eleInc")]=db:Sum("INC",attack,"ElementalDamage")
+        out[field("chaosInc")]=db:Sum("INC",attack,"ChaosDamage")
+        for key,typ in pairs(damageTypes) do
+            out[(near and "near" or "flat")..key]=db:Sum("BASE",attack,typ.."Min",typ.."Max")/2
+            local gain=field("gain"..key)
+            out[gain]=(out[gain] or 0)+db:Sum("BASE",attack,"DamageGainAs"..typ)
+        end
+    end
+    bonuses(minion,false)
+    bonuses(nearby,true)
     out.giant=minion:Flag(nil,"Gigantic") or false
-    out.gainCold=minion:Sum("BASE",attack,"DamageGainAsCold")
-    out.gainChaos=minion:Sum("BASE",attack,"DamageGainAsChaos")
-    out.nearInc=nearby:Sum("INC",attack,"Damage")
-    out.nearSpeed=nearby:Sum("INC",attack,"Speed")
-    out.nearCrit=nearby:Sum("INC",attack,"CritChance")
-    out.nearFire=nearby:Sum("BASE",attack,"FireMin","FireMax")/2
-    out.nearLight=nearby:Sum("BASE",attack,"LightningMin","LightningMax")/2
-    if owner:Flag(summoner,"StrengthAddedToCompanions") then out.str=env.player.output.Str end
+    out.neverCrit=minion:Flag(attack,"NeverCrit") or false
+    out.noCritBonus=minion:Flag(attack,"NoCritMultiplier") or false
+    out.elemGainChaos=minion:Sum("BASE",attack,"ElementalDamageGainAsChaos")
+    local random=nearby:Sum("BASE",attack,"DamageGainAsRandom")
+    if random~=0 then out.nearGain=(out.nearGain or 0)+random end
+    for _,key in ipairs({"Fire","Cold","Light"}) do
+        out["physGain"..key]=minion:Sum("BASE",attack,"PhysicalDamageGainAs"..damageTypes[key])
+    end
+    -- Mirror initMinion's three independent flags, with rounding for half STR.
+    local strength=env.player.output.Str or 0
+    local granted=0
+    if owner:Flag(summoner,"StrengthAddedToCompanions") then granted=granted+strength end
+    if owner:Flag(summoner,"StrengthAddedToMinions") then granted=granted+strength end
+    if owner:Flag(summoner,"HalfStrengthAddedToMinions") then granted=granted+math.floor(strength/2+0.5) end
+    if granted~=0 then out.str=granted end
     return owner
 end
 
@@ -123,41 +207,67 @@ local function squire(out,skill)
 end
 
 local function activeEffect(skill,env)
-    local group=skill.socketGroup
-    if group and (group.enabled==false or (group.usingSkillSet and group.usingSkillSet~=env.weaponSet)) then return end
-    return skill.activeEffect and skill.activeEffect.grantedEffect
-end
-
--- A minion gem tag alone does not supply an actor. Defer when the engine
--- actually creates a Squire, including when a second active copy owns it.
-local function native(build)
-    local env=build and build.calcsTab and build.calcsTab.mainEnv
-    for _,skill in ipairs(env and env.player and env.player.activeSkillList or {}) do
-        local ge=activeEffect(skill,env)
-        if ge and ge.id=="SquireCompanionPlayer" and skill.minion then return true end
+    local group=skill and skill.socketGroup
+    if group then
+        if group.enabled==false then return end
+        -- usingSkillSet reflects the Items tab and is shared across trial
+        -- environments. The group's own set flags are authoritative when set.
+        local allowed=env.weaponSet and group["set"..env.weaponSet]
+        if allowed==false or (allowed==nil and group.usingSkillSet and group.usingSkillSet~=env.weaponSet) then return end
     end
-    return false
+    return skill and skill.activeEffect and skill.activeEffect.grantedEffect
 end
 
-local function read(build)
-    local out={notes={},native=false,found=false,bell=false,feeding=false,siege=false}
-    local tab=build and build.calcsTab
-    local env=tab and tab.mainEnv
+local function environment(build,override)
+    if override~=nil then return override end
+    return build and build.calcsTab and build.calcsTab.mainEnv
+end
+
+-- A group can contain the summon and multiple active attack gems. Match the
+-- selected skill's socket group even when the selected gem is an attack.
+local function selected(env)
+    local player=env and env.player
+    if not player then return nil,false end
+    local main=player.mainSkill
+    local first,hasNative
+    for _,skill in ipairs(player.activeSkillList or {}) do
+        local ge=activeEffect(skill,env)
+        if ge and ge.id=="SquireCompanionPlayer" then
+            if main and (skill==main or main.socketGroup and skill.socketGroup==main.socketGroup) then
+                local geMain=activeEffect(main,env)
+                local id=geMain and geMain.id
+                return skill,not not skill.minion,id=="SquireCompanionPlayer" or id=="WhirlingAssaultPlayer" or id=="TempestBellPlayer"
+            end
+            first=first or skill
+            if skill.minion then hasNative=true end
+        end
+    end
+    return first,not not hasNative
+end
+
+local function native(build,envOverride)
+    local _,hasNative=selected(environment(build,envOverride))
+    return hasNative
+end
+
+local function read(build,envOverride)
+    local out={notes={},native=false,selected=false,found=false,bell=false,feeding=false,siege=false}
+    local env=environment(build,envOverride)
     local player=env and env.player
     if not (player and player.output and env.modDB and env.modDB.mods) then
         note(out,"请等当前角色完成计算后再读取。")
         return out
     end
-    out.native=native(build)
+    local chosen,hasNative,isSelected=selected(env)
+    out.native,out.selected=hasNative,not not isSelected
+    if chosen then squire(out,chosen) end
     out.life=player.output.Life
     local owner=modifiers(env,out,equipment(player,out))
     for _,skill in ipairs(player.activeSkillList or {}) do
         local effect=skill.activeEffect
         local ge=activeEffect(skill,env)
         if ge then
-            if ge.id=="SquireCompanionPlayer" and not out.found then
-                squire(out,skill)
-            elseif ge.id=="HolyflameLinkPlayer" then
+            if ge.id=="HolyflameLinkPlayer" then
                 local s=stats(effect)
                 local lo,hi=s.flame_link_minimum_fire_attack_damage,s.flame_link_maximum_fire_attack_damage
                 if lo and hi then out.linkFire=(lo+hi)/2 end

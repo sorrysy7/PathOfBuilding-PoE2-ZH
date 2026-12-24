@@ -133,7 +133,10 @@ end
 local function deficits(current,out)
     local gap={}
     for _,attr in ipairs({"Str","Dex","Int"}) do
-        gap[attr]=math.max(0,(out["Req"..attr] or 0)-(out[attr] or 0))
+        -- Do not spend the Squire's damage suffixes on every pre-existing
+        -- Knight stat deficit. Repair any *new* shortfall caused by this swap.
+        local prior=current.SquireActive and math.max(0,(current["Req"..attr] or 0)-(current[attr] or 0)) or 0
+        gap[attr]=math.max(0,(out["Req"..attr] or 0)-(out[attr] or 0)-prior)
     end
     gap.Spirit=math.max(0,math.min(0,current.SpiritUnreserved or 0)-(out.SpiritUnreserved or 0))
     for _,elem in ipairs({"Fire","Cold","Lightning"}) do
@@ -159,7 +162,7 @@ local function improvement(mode,current,previous,out)
             why=why or L("补"..spec[2],"Restore "..spec[3])
         end
     end
-    local d=delta(previous.CombinedDPS,out.CombinedDPS) or 0
+    local d=delta(Engine.damage(previous,current),Engine.damage(out,current)) or 0
     local e=delta(previous.TotalEHP,out.TotalEHP) or 0
     local score=mode=="damage" and d or mode=="defence" and e or (d+e)/2
     if repair==0 and (score<0 or score==0 and d+e<=0) then return end
@@ -193,6 +196,13 @@ function Affixes.suggest(build,entry,mode,yieldProgress,targetLevel)
     end
     local valid,blank=pcall(evaluate,base)
     if not valid or not blank then return nil,L("无法计算空白底材。","Cannot evaluate the base item.") end
+    local function usable(out)
+        return not current.SquireActive or out.SquireActive and
+            (not Engine.damage(current) or Engine.damage(out,current)~=nil)
+    end
+    if not usable(blank) then
+        return nil,blank.SquireNote or L("该底材无法保留侍从。","The base cannot keep the Squire active.")
+    end
     local list=pool(base,level,build.characterLevel or 100)
     local limits={}
     for _,name in pairs(side) do limits[name]=math.min(3,base[name].limit or base.affixLimit/2) end
@@ -214,9 +224,9 @@ function Affixes.suggest(build,entry,mode,yieldProgress,targetLevel)
                 if legal(base,chosen) then
                     local success,item,out=pcall(simulate)
                     result.evaluations=result.evaluations+1
-                    if success and item and out then
+                    if success and item and out and usable(out) then
                         if step==1 then
-                            c.dps=delta(blank.CombinedDPS,out.CombinedDPS)
+                            c.dps=delta(Engine.damage(blank,current),Engine.damage(out,current))
                             c.ehp=delta(blank.TotalEHP,out.TotalEHP)
                         end
                         local value=improvement(mode,current,previous,out)

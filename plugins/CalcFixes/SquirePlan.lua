@@ -81,6 +81,9 @@ end
 local function persist(build,plan)
     local a={version="1",source=plan.source}
     for key,v in pairs(plan.x) do a[key]=tostring(v) end
+    -- Save only explicit manual corrections, never freeze the Knight's
+    -- entire current output as an override on the next calculation.
+    for key,v in pairs(plan.adjust or {}) do a["adjust"..key]=tostring(v) end
     for i,slot in ipairs(Plan.slots) do
         a["id"..i]=tostring(plan.refs[slot])
         a["base"..i]=plan.bases[slot]
@@ -103,7 +106,7 @@ function Plan.number(key,v)
 end
 
 function Plan.load(build)
-    local saver=build.savers[section]
+    local saver=build.savers and build.savers[section]
     local a=saver and saver.snapshot
     if not a then
         for _,node in ipairs(build.xmlSectionList or {}) do
@@ -113,7 +116,20 @@ function Plan.load(build)
     if not a or a.version~="1" then return end
     local plan=Plan.example()
     plan.source=a.source=="owner" and "owner" or "guide"
+    -- The upstream XML reader only accepts alphanumeric attribute names.
+    plan.adjust={manualWhirl=Plan.number("whirlLv",a.adjustmanualWhirl),
+        manualBell=Plan.number("bellLv",a.adjustmanualBell),
+        manualQuality=Plan.number("quality",a.adjustmanualQuality)}
     for k,v in pairs(plan.x) do
+        local raw=a["adjust"..k]
+        if raw then
+            if type(v)=="boolean" then
+                if raw=="true" or raw=="false" then plan.adjust[k]=raw=="true" end
+            else
+                local n=tonumber(raw)
+                if n and math.abs(n)<=1000000 then plan.adjust[k]=n end
+            end
+        end
         if type(v)=="boolean" then plan.x[k]=a[k]=="true"
         else plan.x[k]=Plan.number(k,a[k]) or 0 end
     end
@@ -128,6 +144,7 @@ end
 function Plan.save(build,plan)
     persist(build,plan)
     build.modFlag=true
+    build.buildFlag=true
 end
 function Plan.sample(slot) return example(slot) end
 return Plan
