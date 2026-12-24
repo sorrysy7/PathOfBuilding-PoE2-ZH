@@ -39,6 +39,16 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def upload_blocks(body):
+    # One multipart POST, with Content-Length. A single sendall() makes the
+    # socket timeout a deadline for the entire ZIP, even if data keeps moving.
+    # Bound each write so a healthy slow connection can finish.
+    view = memoryview(body)
+    block = 128 * 1024
+    for start in range(0, len(view), block):
+        yield view[start:start + block]
+
+
 def request(url, *, method="GET", token="", body=None, mime=None, limit=8 << 20, public=False):
     """Never send API credentials on asset requests or follow authenticated redirects."""
     if public:
@@ -57,10 +67,15 @@ def request(url, *, method="GET", token="", body=None, mime=None, limit=8 << 20,
                 (host in {"api.github.com", "github.com", "gitee.com"} or
                  host.endswith((".gitee.com", ".giteeusercontent.com", ".githubusercontent.com"))),
                 "下载来源不受支持")
-        conn = http.client.HTTPSConnection(host, timeout=100)
+        attachment = method == "POST" and dest.path.endswith("/attach_files") and isinstance(body, bytes)
+        conn = http.client.HTTPSConnection(host, timeout=240 if attachment else 100)
         try:
             path = dest.path + ("?" + dest.query if dest.query else "")
-            conn.request(method, path, body, headers)
+            payload = body
+            if attachment:
+                headers["Content-Length"] = str(len(body))
+                payload = upload_blocks(body)
+            conn.request(method, path, payload, headers)
             r = conn.getresponse()
             if public and r.status in (301, 302, 303, 307, 308):
                 location = r.getheader("Location")
@@ -223,6 +238,7 @@ def sync_release(release, existing, token, *, dry_run, verify):
                    json.dumps(metadata(release), ensure_ascii=False).encode(), "application/json")
         rid = release_id(json.loads(raw), tag)
     for name in missing:
+        print(tag, "开始上传", name, len(data[name]), "字节")
         upload(rid, name, data[name], token)
         download(GT, tag, assets[name], after_upload=True)
         print(tag, "已上传并核对", name, digest(data[name]))
@@ -256,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="允许向指定 Gitee 仓库写入")
     parser.add_argument("--verify-latest", action="store_true", help="匿名下载最新正式版附件并比对")
-    parser.add_argument("--refs-only", action="store_true", help="只同步三个正式分支及标签")
+    parser.add_argument("--refs-only", action="store_true", help="只同步正式分支及标签")
     args = parser.parse_args()
     token = os.environ.pop("GITEE_TOKEN", "")
     gh_token = os.environ.pop("GH_TOKEN", "")

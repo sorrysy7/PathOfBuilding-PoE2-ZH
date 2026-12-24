@@ -152,6 +152,26 @@ class MirrorTests(unittest.TestCase):
 
 class TransportTests(unittest.TestCase):
     @patch("gitee_mirror.http.client.HTTPSConnection")
+    def test_large_attachment_uses_bounded_writes_in_one_post(self, conn):
+        response = conn.return_value.getresponse.return_value
+        response.status = 201
+        response.read.return_value = b""
+        body = bytes(range(256)) * 1857
+        m.post(m.GT_API + "/releases/123/attach_files", TOKEN, body, "multipart/form-data")
+        conn.assert_called_once_with("gitee.com", timeout=240)
+        request = conn.return_value.request
+        self.assertEqual(request.call_count, 1)
+        method, path, stream, headers = request.call_args.args
+        self.assertEqual(method, "POST")
+        self.assertTrue(path.endswith("/123/attach_files"))
+        self.assertEqual(headers["Content-Length"], str(len(body)))
+        self.assertNotIn("Transfer-Encoding", headers)
+        blocks = list(stream)
+        self.assertGreater(len(blocks), 1)
+        self.assertTrue(all(0 < len(block) <= 128 * 1024 for block in blocks))
+        self.assertEqual(b"".join(blocks), body)
+
+    @patch("gitee_mirror.http.client.HTTPSConnection")
     def test_no_api_redirect_and_no_secret_on_cdn(self, conn):
         reply = conn.return_value.getresponse.return_value
         reply.status = 302
