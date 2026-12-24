@@ -16,6 +16,7 @@ local entrypoints = {
     ["tree-planner"] = "Adapter/CalcFixes/TreeMain",
     ["character-sync"] = "Adapter/CalcFixes/SyncMain",
     ["equipment-craft"] = "Adapter/CalcFixes/CraftMain",
+    ["squire-dps"] = "Adapter/CalcFixes/SquireMain",
     ["import-help"] = "Adapter/CalcFixes/HelpMain",
 }
 local function valid(spec)

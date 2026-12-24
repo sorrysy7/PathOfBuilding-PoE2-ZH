@@ -17,7 +17,7 @@ Greatsword
 Item Level: 80
 Implicits: 0
 </Item><ItemSet id="1">%s<Slot name="%s" itemId="1"/></ItemSet></Items>
-</PathOfBuilding2>]=]):format(swap and 'set1="false" set2="true"' or "",skill,skill,base,
+</PathOfBuilding2>]=]):format(swap and 'set1="false" set2="true"' or "",skill,skill:gsub(" ",""),base,
             swap and '<Slot name="Weapon 1" itemId="2"/>' or "",hand))
         while main.uniqueDB.loading do runCallback("OnFrame") end
         local db=build.itemsTab.controls.uniqueDB
@@ -34,6 +34,17 @@ Implicits: 0
             return #db.list
         end
         db.controls.slot.selIndex=2
+        if skill=="Whirling Assault" then
+            -- The 0.28 engine splits melee quarterstaves from spell staves.
+            for _,entry in ipairs({{"Screamcatcher","Staff",0},{"The Blood Thorn","Quarterstaff",1}}) do
+                db.controls.search:SetText(entry[1],true)
+                assert(search("NAME")==1 and db.list[1].type==entry[2],entry[1])
+                for _,mode in ipairs({"CombinedDPS","FullDPS","TotalEHP"}) do
+                    assert(search(mode)==entry[3],entry[1].." / "..mode)
+                end
+            end
+            return
+        end
         db.controls.search:SetText("Twisted Empyrean",true)
         assert(search("NAME")==1)
         local mace=db.list[1]
@@ -83,6 +94,7 @@ Implicits: 0
     trial("Eviscerate","Greatsword")
     trial("Eviscerate","Shortsword",true)
     trial("Boneshatter","Oak Greathammer")
+    trial("Whirling Assault","Wrapped Quarterstaff")
     trial("Fireball","Oak Greathammer")
     trial("Fireball","Shortsword",true)
 end

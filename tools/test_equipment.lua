@@ -8,7 +8,7 @@ return function(build)
     for _,item in pairs(main.uniqueDB.list) do
         if item.title=="The Surrender" then source=item break end
     end
-    assert(source and source.base and source.variantList,"Missing original shield variants")
+    assert(source and source.base and source.base.tags.shield and source.versionList,"Missing original shield versions")
     local raw,sourceId=source.raw,source.id
     local oldMode,oldFlag,oldMod=build.viewMode,build.buildFlag,tab.modFlag
     local oldUndo,oldRedo=tab.undo,tab.redo
@@ -39,8 +39,8 @@ return function(build)
     local id=assert(added.id)
     assert(added~=source and tab.items[id]==added and #tab.itemOrderList==#order+1)
     assert(added.rarity==source.rarity and added.base==source.base and added.title==source.title)
-    assert(added.quality==source.quality and added.variant==source.variant)
-    assert(added.variantList~=source.variantList and #added.variantList==#source.variantList)
+    assert(added.quality==source.quality and added.selectedVersion==source.selectedVersion)
+    assert(added.versionList~=source.versionList and #added.versionList==#source.versionList)
     assert(added.explicitModLines[1]~=source.explicitModLines[1])
     assert(tab.displayItem==draft and draft.raw==draftRaw,"Lost pending item edits")
     assert(source.raw==raw and source.id==sourceId,"Modified the unique database")
@@ -52,7 +52,7 @@ return function(build)
     assert(not tab.items[id] and #tab.itemOrderList==#order and #tab.redo==1)
     unchanged()
     tab:Redo()
-    assert(tab.items[id] and tab.items[id].variant==source.variant)
+    assert(tab.items[id] and tab.items[id].selectedVersion==source.selectedVersion)
     unchanged()
     -- Use an off-hand slot allowed by the fixture's weapon configuration.
     -- The synthetic build has empty hands. Other builds can require a quiver.

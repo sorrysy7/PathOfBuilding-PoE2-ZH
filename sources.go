@@ -14,8 +14,8 @@ type source struct {
 }
 
 var portable = source{"PathOfBuildingCommunity-PoE2-Portable.zip",
-	"https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/download/v0.26.0/PathOfBuildingCommunity-PoE2-Portable.zip",
-	"4dfb354faa4be433d7de7b48478b406c591117d24daab57d10a6db9d0ff96358", 421640197}
+	"https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/download/v0.28.0/PathOfBuildingCommunity-PoE2-Portable.zip",
+	"c16c5187a75c4ebab14875ec69bd3e67941423b14cc9077f838d424d90a71d60", 495745946}
 var macDMG = source{"PathOfBuilding-Mac-PoE2.dmg",
 	"https://github.com/stevschmid/PathOfBuilding-Mac/releases/download/mac-v0.1.4/PathOfBuilding-Mac-PoE2.dmg",
 	"6a2dd58ee842969d830fafd447bf3e95b5cb0845eea6c8b6e52877bbddd9d676", 286598962}

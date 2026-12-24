@@ -73,7 +73,7 @@ local function condition(key,enemy)
 end
 
 function Gains.install(version)
-    if version~="0.26.0" or modLib.zhPassives then return end
+    if version~="0.28.0" or modLib.zhPassives then return end
     local options=require("Modules.ConfigOptions")
     local state={count=0,charges=0,option="conditionZhSkillConsumedFrenzy",enabled=false,
         lines={},controls={},linked={},keys={player={},enemy={}},match=match}

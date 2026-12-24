@@ -97,5 +97,17 @@ return function(load)
     end
     click(35234, 1)
     assert(not spec.nodes[35234].alloc and spec.nodes[49691].alloc and spec.nodes[11826].alloc)
+    -- Actual UI clicks on a quest reward grant +30 Spirit to every set.
+    -- Another set can also remove it without touching any combat nodes.
+    for _,mode in ipairs({3,2}) do
+        click(46213,mode)
+        local granted=mode==3
+        assert(spec.nodes[46213].alloc==granted and spec.nodes[46213].allocMode==0)
+        for set=1,3 do
+            local value,env=result(set)
+            assert((env.allocNodes[46213]~=nil)==granted)
+            assert(value.Spirit==base.Spirit+(granted and 30 or 0))
+        end
+    end
     return a,b,c
 end

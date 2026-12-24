@@ -31,7 +31,7 @@ function io.open(path, mode)
         close = function() return true end,
     }
 end
-launch, ZhCN = { versionNumber = "0.26.0" }, { active = true }
+launch, ZhCN = { versionNumber = "0.28.0" }, { active = true }
 local app = { popups = {}, toastMessages = {} }
 function app:OpenPopup(_, _, title, controls)
     local popup = { controls = controls, title = title,

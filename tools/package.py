@@ -43,7 +43,9 @@ def build(os_name, arch, platform):
             add(archive, prefix+'Prepare-Offline.cmd',
                 b'@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
                 b'"%~dp0PoB2-ZH-Builder.exe" -prepare menu %*\r\nexit /b %errorlevel%\r\n')
-        for key in ('README.md','BUILDING.md','compatibility.json','hotfix/README.md','NOTICE.txt','LICENSE','overlay/ZhCN/OFL.txt','overlay/ZhCN/Font.txt',
+        for key in ('README.md','BUILDING.md','compatibility.json','hotfix/README.md',
+                    'docs/engine-updates.md','docs/regalia-sockets.md','docs/squire-dps.md',
+                    'docs/import-share.png','docs/import-share.html','NOTICE.txt','LICENSE','overlay/ZhCN/OFL.txt','overlay/ZhCN/Font.txt',
                     'licenses/Apache-2.0.txt','licenses/Go.txt','licenses/MPL-2.0.txt',
                     'licenses/PathOfBuilding-Mac.txt','licenses/PathOfBuilding-PoE2.md',
                     'licenses/SimpleGraphic.txt','licenses/THIRD-PARTY.txt','licenses/Translations.md'):

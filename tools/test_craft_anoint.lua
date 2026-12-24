@@ -76,7 +76,7 @@ return function(load,output,switch)
     local dmg,def=build.calcsTab.mainOutput.TotalDPS,build.calcsTab.mainOutput.TotalEHP
     assert(controller:open(build))
     render(true)
-    assert(#db.list==959 and #db.sortDropList==96)
+    assert(#db.list==963 and #db.sortDropList==96)
     local _,topY=c.oilSlot:GetPos()
     local _,sortY=db.controls.sort:GetPos()
     assert(topY+c.oilSlot.height<sortY, "Anoint selectors overlap")
@@ -86,12 +86,13 @@ return function(load,output,switch)
         local r=controller:recipe(node)
         assert(#r==3 and not seen[table.concat(r,",")])
         seen[table.concat(r,",")]=true
-        assert(not node.ascendancyName and (node.type=="Notable" or node.id==11184))
+        assert(not node.ascendancyName and (node.type=="Notable" or node.id==11184 or node.id==57617))
     end
     assert(db.db[11184].type=="Socket")
+    assert(db.db[57617].type=="Normal" and build.spec.tree.notableMap["shapeshifted damage"].id==57617)
     local tip=new("Tooltip"):Tooltip()
     db:AddValueTooltip(tip,1,db.db[19125])
-    assert(contains(tip,"涂油") and contains(tip,"30%") and contains(tip,"当前装备"))
+    assert(contains(tip,"涂油") and contains(tip,"25%") and contains(tip,"当前装备"))
     db.controls.search:SetText("强力咒语 Paranoia",true)
     render()
     assert(#db.list==1 and db.list[1].id==19125)
@@ -102,7 +103,7 @@ return function(load,output,switch)
     db.controls.searchMode:SetSel(4)
     db.controls.search:SetText("偏执",true)
     render()
-    assert(#db.list>1 and #db.list<959)
+    assert(#db.list>1 and #db.list<963)
     db.controls.searchMode:SetSel(1)
     db.controls.search:SetText("",true)
     c.TotalDPS:Click()
@@ -115,7 +116,7 @@ return function(load,output,switch)
     c.TotalDPS:Click()
     assert(render()>1)
     local function sorted()
-        assert(#db.list==959)
+        assert(#db.list==963)
         for i=2,#db.list do assert(db.gain[db.list[i-1].id]>=db.gain[db.list[i].id]) end
     end
     sorted()
@@ -169,6 +170,37 @@ return function(load,output,switch)
     frame()
     assert(not build.spec.nodes[11184].isGrantedPassive)
 
+    -- 0.28.0 includes an anoint on a Normal node. Check the native calculator
+    -- grants the same bonus as allocating it, and still only once if both apply.
+    local shapeshift=build.spec.nodes[57617]
+    local function shape(on)
+        build.configTab.input.conditionShapeshifted=on
+        build.configTab:BuildModList()
+        build.buildFlag=true
+        frame()
+    end
+    local function allocatedDPS()
+        local calc=build.calcsTab:GetMiscCalculator()
+        return calc({addNodes={[shapeshift]=true}}).TotalDPS
+    end
+    shape(true)
+    local expected=allocatedDPS()
+    assert(expected>build.calcsTab.mainOutput.TotalDPS)
+    assert(controller:open(build))
+    render(true)
+    choose(57617)
+    frame()
+    local env=build.calcsTab.mainEnv
+    assert(env.grantedPassives[57617] and env.allocNodes[57617]==shapeshift)
+    closeEnough(build.calcsTab.mainOutput.TotalDPS,expected)
+    closeEnough(allocatedDPS(),expected)
+    shape(nil)
+    closeEnough(build.calcsTab.mainOutput.TotalDPS,dmg)
+    tab:Undo()
+    build.buildFlag=true
+    frame()
+    assert(not build.calcsTab.mainEnv.grantedPassives[57617] and #tab.items[item.id].enchantModLines==0)
+
     -- Every result must parse back to the *same* node, including duplicate
     -- names, the two whitespace errors, the unusual socket and apostrophes.
     local draft=new("Item"):Item(item.raw)
@@ -187,7 +219,7 @@ return function(load,output,switch)
     tab:SetDisplayItem(multi)
     tab:AnointDisplayItem(2)
     render(true)
-    assert(#db.list==958 and not isValueInArray(db.list,db.db[19125]))
+    assert(#db.list==#all-1 and not isValueInArray(db.list,db.db[19125]))
     choose(19183)
     assert(tab.displayItem~=multi and #tab.displayItem.enchantModLines==3 and #multi.enchantModLines==2)
     assert(tab.displayItem.enchantModLines[2].line=="+10 to Strength")
@@ -216,7 +248,7 @@ return function(load,output,switch)
     if switch then
         switch(false,id)
         frame()
-        assert(not build.spec.tree.nodes[19125].recipe and not contains(viewTip(19125),"涂油"))
+        assert(build.spec.tree.nodes[19125].recipe and not contains(viewTip(19125),"涂油"))
         assert(build.calcsTab.mainEnv.grantedPassives[19183] and not build.calcsTab.mainEnv.grantedPassives[45177])
         load(xml)
         frame()

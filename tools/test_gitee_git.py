@@ -80,6 +80,14 @@ class MirrorTests(unittest.TestCase):
             mirror.sync_refs(token)
         self.assertEqual(before, git(self.target, "show-ref"))
 
+    def test_engine_branch_is_optional_and_mirrored_when_published(self):
+        branch = "refs/heads/engine-updates"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotIn(branch, mirror.sync_refs("", dry_run=True))
+            git(self.source, "update-ref", branch, self.new)
+            self.assertEqual(mirror.sync_refs("dummy-test")[branch], self.new)
+        self.assertEqual(git(self.target, "rev-parse", branch), self.new)
+
     def test_divergent_branch(self):
         git(self.target, "update-ref", mirror.HEADS[0], self.commit(self.target, "independent"))
         self.refused("无法快进")

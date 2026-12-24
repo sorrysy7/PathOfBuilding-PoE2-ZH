@@ -16,7 +16,7 @@ return function(build,instance,click,frame,controls)
     end
     wait()
     assert(view.screen=="home" and r.slots and #r.slots>0)
-    assert(r.maxSpirit==100 and r.spirit>=0 and r.spirit<=100)
+    assert(r.maxSpirit==110 and r.spirit>=0 and r.spirit<=r.maxSpirit)
     local previous,selected=0,nil
     for i,s in ipairs(r.slots) do
         if s.score then

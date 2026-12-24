@@ -14,24 +14,9 @@ end
 -- Manifold Master grants one free Weapon Mastery per set. They are
 -- ascendancy nodes, but their owner is the set and they cost no spec points.
 function T.mastery(spec,n)
-    return spec.treeVersion=="1_0" and n and n.isFreeAllocate and n.ascendancyName=="Master at Arms"
+    return spec.treeVersion=="1_0" and n and n.isOnlyWeaponSet and n.isFreeAllocate and n.ascendancyName=="Master at Arms"
         and n.stringId and n.stringId:match("^AscendancyDuelist1Style%dChoice%dNotable")
         and spec.nodes[50042] and isValueInArray(spec.nodes[50042].linked,n)~=nil
-end
-
-function T.assignMastery(spec,node)
-    if not T.mastery(spec,node) then return false end
-    local m=spec.allocMode or 0
-    if m==0 or not spec.allocNodes[50042] or node.alloc then return true end
-    for _,other in ipairs(spec.nodes[50042].linked) do
-        if other.alloc and other.allocMode==m and T.mastery(spec,other) then
-            spec:DeallocSingleNode(other)
-        end
-    end
-    node.alloc,node.allocMode=true,m
-    spec.allocNodes[node.id]=node
-    spec:BuildAllDependsAndPaths()
-    return true
 end
 
 function T.lock(spec,node,mode)
@@ -69,6 +54,9 @@ function T.validate(spec)
     while changed do
         changed=false
         for _,n in pairs(spec.allocNodes) do
+            -- A quest reward belongs to the character. Native allocation
+            -- may copy the toolbar weapon set onto these detached nodes.
+            if n.isQuestReward then n.allocMode=0 end
             if n.unlockConstraint and T.lock(spec,n,n.allocMode or 0)
                     or T.mastery(spec,n) and not spec.allocNodes[50042] then
                 spec:DeallocSingleNode(n)
@@ -241,7 +229,7 @@ function T:focus(b)
     if not n then return end
     self.showHidden=true
     b.viewMode="TREE"
-    tab.jumpToNode,tab.jumpToX,tab.jumpToY=true,n.x,n.y
+    tab.jumpToNode=n
     tab.viewer.searchStrCached=nil
 end
 

@@ -52,11 +52,7 @@ local function probe(id,index,base,expected)
     local raw=tab.mainOutput.TotalDPS
     toggle(true)
     assert(equal(tab.mainOutput.TotalDPS,inc),id.." toggle")
-    if expected=="missing" then
-        assert(flag~=0 and inc>before and equal(before,raw),id.." melee")
-        local attack=fixture(id,index,base,"20% increased Attack Damage")
-        assert(equal(attack,inc),id.." attack control")
-    elseif expected=="already" then
+    if expected=="already" then
         assert(flag~=0 and inc>before and equal(inc,raw),id.." native")
     else
         assert(flag==0 and equal(inc,before) and equal(inc,raw),id.." unrelated")
@@ -69,25 +65,25 @@ for _,rule in ipairs(rules.list) do
     local base=t.Dagger and "Glass Shank" or t["Two Hand Sword"] and "Greatsword" or "Shortsword"
     if id=="GladiatorsProwessPlayer" or id=="MeleeSwordSwordPlayer" then base="Shortsword" end
     for index=1,#rule-2 do
-        assert(entry.instance.targets[id] and entry.instance.targets[id][index],id)
-        probe(id,index,base,"missing")
+        assert(not entry.instance.targets[id] and data.skills[id].statSets[index].baseFlags.melee,id)
+        probe(id,index,base,"already")
         count=count+1
     end
 end
-assert(count==entry.instance.count)
+assert(count==28 and entry.instance.count==0 and not entry.instance.hook)
 probe("BoneshatterPlayer",1,"Oak Greathammer","already")
 probe("ChargedSlashPlayer",3,"Greatsword")
-probe("ChannelledBloodiedBladePlayer",2,"Greatsword")
-probe("CyclonePlayer",2,"Greatsword")
-probe("CyclonePlayer",3,"Greatsword")
+probe("ChannelledBloodiedBladePlayer",2,"Greatsword","already")
+probe("CyclonePlayer",2,"Greatsword","already")
+probe("CyclonePlayer",3,"Greatsword","already")
 local id="EvisceratePlayer"
 local manual="Eviscerate deals 38% increased Damage\nEviscerate deals 40% increased Damage against Heavy Stunned enemies"
-local baseline,missing=fixture(id,1,"Greatsword",manual)
-assert(missing==0)
+local baseline,melee=fixture(id,1,"Greatsword",manual)
+assert(melee~=0)
 toggle(false)
 assert(equal(baseline,build.calcsTab.mainOutput.TotalDPS))
 toggle(true)
-assert(entry.instance.targets[id])
+assert(not entry.instance.targets[id])
 local tab=build.configTab
 tab.configSets[tab.activeConfigSetId].customModsList[1].enabled=false
 tab:BuildModList()
@@ -95,54 +91,26 @@ build.buildFlag=true
 frame()
 assert(build.calcsTab.mainOutput.TotalDPS<baseline)
 assert(bit.band(build.calcsTab.mainEnv.player.mainSkill.skillCfg.flags,ModFlag.Melee)~=0)
--- Simulate two independent upstream fixes without modifying the engine.
-local gem=data.skills[id]
-local set=gem.statSets[1]
+-- With all reviewed parts handled upstream, even switching the plugin
+-- must not replace createActiveSkill or mutate the shared skill tables.
+local set=data.skills[id].statSets[1]
 local before=fixture(id,1,"Greatsword","20% increased Melee Damage")
-toggle(false)
 local calcs=require("Modules.CalcBase")
 local original=calcs.createActiveSkill
-assert(set.baseFlags.melee==nil)
+assert(set.baseFlags.melee and not rules.missing(original,data.skills[id],rules.list[1],1))
 local unit=LoadModule("Adapter/CalcFixes/Main")
-unit.manager={engine="0.27.0"}
+unit.manager={engine="0.29.0"}
 assert(not unit:verified())
-local function changed(g)
-    assert(not rules.missing(original,g,rules.list[1],1))
-end
-local edited=copyTable(gem,true)
-edited.statSets={copyTable(set,true)}
-edited.statSets[1].stats={"attack_is_not_melee_override"}
-changed(edited)
-edited.statSets[1].stats={"base_is_projectile"}
-changed(edited)
-edited.statSets[1].stats={}
-edited.statSets[1].label="New secondary hit"
-changed(edited)
-set.baseFlags.melee=true
-toggle(true)
-assert(not entry.instance.targets[id] and equal(build.calcsTab.mainOutput.TotalDPS,before))
 toggle(false)
-assert(set.baseFlags.melee and calcs.createActiveSkill==original)
-set.baseFlags.melee=nil
-calcs.createActiveSkill=function(a,s,e,...)
-    local result=original(a,s,e,...)
-    if a.grantedEffect.id==id then
-        local part=e.mode=="CALCS" and a.statSetCalcs or a.statSet
-        part.skillFlags.melee=true
-    end
-    return result
-end
+assert(set.baseFlags.melee and calcs.createActiveSkill==original and equal(build.calcsTab.mainOutput.TotalDPS,before))
 toggle(true)
-assert(not entry.instance.targets[id] and equal(build.calcsTab.mainOutput.TotalDPS,before))
-toggle(false)
-calcs.createActiveSkill=original
-toggle(true)
+assert(calcs.createActiveSkill==original and equal(build.calcsTab.mainOutput.TotalDPS,before))
 local prior=calcs.createActiveSkill
 manager:start()
 assert(prior==calcs.createActiveSkill and equal(build.calcsTab.mainOutput.TotalDPS,before))
 assert(manager:open("calc-fixes"))
 frame()
-assert(main.popups[1].controls.status.label:find("剔骨",1,true))
+assert(main.popups[1].controls.status.label:find("原版",1,true))
 main:ClosePopup()
 return count
 end

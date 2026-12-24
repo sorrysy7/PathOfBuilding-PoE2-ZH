@@ -17,14 +17,16 @@ function Report:changed()
 end
 
 function Report:questSpirit()
-    local value, total = 0,0
-    local tab=self.build.configTab
-    local input=tab.configSets[tab.activeConfigSetId].input
-    for _,q in ipairs(self.build.data.questRewards or {}) do
-        local amount=q.useConfig~=false and q.Stat and tonumber(q.Stat:match("%+(%d+) to Spirit"))
-        if amount then
-            total=total+amount
-            if input["quest"..q.Description..q.Area..q.Info] then value=value+amount end
+    local value,total=0,0
+    local spec=self.build.spec
+    for id,node in pairs(spec.nodes) do
+        if node.isQuestReward then
+            for _,mod in ipairs(node.modList) do
+                if mod.name=="Spirit" and mod.type=="BASE" and type(mod.value)=="number" then
+                    total=total+mod.value
+                    if spec.allocNodes[id] then value=value+mod.value end
+                end
+            end
         end
     end
     return value,total

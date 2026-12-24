@@ -1,4 +1,4 @@
--- Changes specific to the 0.26.0 entry points. UI behavior is hooked after
+-- Changes specific to the 0.28.0 entry points. UI behavior is hooked after
 -- loading, apart from the early profile selection and credential exclusions.
 local ui={}
 function ui.transform(source)
@@ -56,7 +56,7 @@ function ui.attach(app)
         manager:start()
         c.forkLabel=nil
         c.versionLabel.x=144
-        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.7.0").."  /  PoB "..launch.versionNumber
+        c.versionLabel.label="^8ZH "..(os.getenv("POB2_PLUGIN") or "1.8.0").."  /  PoB "..launch.versionNumber
         c.plugins=new("ButtonControl"):ButtonControl(anchor,{144,-24,64,20},function()
             return ZhCN.active and "插件" or "Plugins"
         end,function() manager:show() end)
@@ -66,13 +66,33 @@ function ui.attach(app)
         end,function() manager:open("gear-advisor") end)
         c.gearAdvisor.shown=function() return self.mode=="BUILD" and manager:enabled("gear-advisor") end
         c.gearAdvisor.tooltipText=function() return ZhCN.active and "装备升级顾问  [F9]" or "Gear advisor  [F9]" end
-        self.onFrameFuncs.ZHPlugins=function() manager:tick() end
+        local lastSavers
+        self.onFrameFuncs.ZHPlugins=function()
+            -- Upstream discards unknown XML sections on the next save. Preserve
+            -- existing gear snapshots even if the editor is disabled or fails.
+            local b=self.mode=="BUILD" and self.modes.BUILD
+            local savers=b and b.savers
+            if savers and savers~=lastSavers and not savers.SquirePlan then
+                for _,node in ipairs(b.xmlSectionList or {}) do
+                    if node.elem=="SquirePlan" and node.attrib then
+                        local snapshot=node.attrib
+                        savers.SquirePlan={snapshot=snapshot,Save=function(_,dst) dst.attrib=snapshot end}
+                        break
+                    end
+                end
+            end
+            lastSavers=savers
+            manager:tick()
+        end
         self.betaTest=false
     end
     local keyDown,shutdown=app.OnKeyDown,app.Shutdown
     function app:OnKeyDown(key,...)
         if self.pluginManager and not self.popups[1] then
             if key=="F8" then return self.pluginManager:show() end
+            if key=="F6" and self.mode=="BUILD" and self.pluginManager:enabled("squire-dps") then
+                return self.pluginManager:open("squire-dps")
+            end
             if key=="F9" and self.mode=="BUILD" and self.pluginManager:enabled("gear-advisor") then
                 return self.pluginManager:open("gear-advisor")
             end

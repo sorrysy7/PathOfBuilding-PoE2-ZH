@@ -213,24 +213,20 @@ return function(build, synthetic, tools)
         assert(before==build:SaveDB("preview-test"))
     end
     if synthetic then
-        -- Exercise the actual quest checkbox in the disposable sample only.
         local report=entry.instance.overview.report
-        local initial=report:questSpirit()
-        for _,q in ipairs(build.data.questRewards) do
-            if q.useConfig~=false and q.Stat and q.Stat:find("+30 to Spirit",1,true) then
-                local ctrl=assert(build.configTab.varControls["quest"..q.Description..q.Area..q.Info])
-                local previous=ctrl.state
-                ctrl.state=not previous
-                ctrl.changeFunc(ctrl.state)
-                frame()
-                assert(report:changed() and report:questSpirit()==initial+(previous and -30 or 30))
-                ctrl.state=previous
-                ctrl.changeFunc(previous)
-                frame()
-                assert(report:questSpirit()==initial)
-                return
-            end
+        local initial,total=report:questSpirit()
+        assert(total==110)
+        local node=assert(build.spec.nodes[46213])
+        assert(node.isQuestReward)
+        local previous=node.alloc
+        local function toggle()
+            if node.alloc then build.spec:DeallocNode(node) else build.spec:AllocNode(node) end
+            build.buildFlag=true
+            frame()
         end
-        error("Quest Spirit checkbox not found")
+        toggle()
+        assert(report:changed() and report:questSpirit()==initial+(previous and -30 or 30))
+        toggle()
+        assert(report:questSpirit()==initial)
     end
 end

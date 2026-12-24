@@ -8,6 +8,7 @@ import tempfile
 SOURCE = "https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH.git"
 TARGET = "https://gitee.com/seanqinrhonin/PathOfBuilding-PoE2-ZH.git"
 HEADS = ("refs/heads/main", "refs/heads/plugin-updates", "refs/heads/zh-updates")
+OPTIONAL_HEADS = ("refs/heads/engine-updates",)
 TAG = re.compile(r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-zh\.[0-9]+)?")
 _PROTOCOL = "https"
 _ASKPASS = """#!/bin/sh
@@ -46,11 +47,11 @@ def _git(root, *args, token=None, failure=None):
 
 
 def _refs(root, url):
-    rows = _git(root, "ls-remote", "--refs", url, *HEADS, "refs/tags/v*")
+    rows = _git(root, "ls-remote", "--refs", url, *HEADS, *OPTIONAL_HEADS, "refs/tags/v*")
     refs = {}
     for row in rows.splitlines():
         oid, _, ref = row.partition("\t")
-        if ref in HEADS or TAG.fullmatch(ref):
+        if ref in HEADS or ref in OPTIONAL_HEADS or TAG.fullmatch(ref):
             if ref in refs or not re.fullmatch(r"[0-9a-f]{40}", oid):
                 raise RuntimeError("远端 Git 引用无效")
             refs[ref] = oid

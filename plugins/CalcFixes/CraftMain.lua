@@ -3,6 +3,7 @@
 local Anoint = LoadModule("Adapter/CalcFixes/CraftAnoint")
 local Augments = LoadModule("Adapter/CalcFixes/CraftAugments")
 local Bench = LoadModule("Adapter/CalcFixes/CraftBench")
+local Regalia = LoadModule("Adapter/CalcFixes/CraftRegalia")
 local P = {id="equipment-craft"}
 local function L(zh,en) return ZhCN.active and zh or en end
 local function title() return L("涂油与增幅器","Anoints & augments") end
@@ -23,11 +24,22 @@ local function detach(self)
 end
 function P:init(app,manager)
     self.app,self.manager=app,manager
+    self.restoreRegalia=Regalia.install()
     self.oils=Anoint.install(app)
     self:tick()
 end
 function P:shutdown()
+    local b=current(self)
     detach(self)
+    if self.restoreRegalia then
+        self.restoreRegalia()
+        self.restoreRegalia=nil
+        if b then
+            for _,item in pairs(b.itemsTab.items) do
+                if Regalia.is(item) then item:BuildModList() b.buildFlag=true end
+            end
+        end
+    end
     if self.oils then self.oils:setEnabled(false) end
 end
 
@@ -38,6 +50,9 @@ function P:tick()
         detach(self)
         if tab then
             self.tab=tab
+            for _,item in pairs(tab.items) do
+                if Regalia.is(item) then item:BuildModList() b.buildFlag=true end
+            end
             local c=tab.controls
             -- The unused space left of the price button is visible even
             -- on a small window, with or without an open item editor.

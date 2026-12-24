@@ -143,11 +143,14 @@ func export(path string, raw []byte) error {
 }
 
 func run(args []string, out io.Writer) error {
-	usage := errors.New("用法：pluginpack keygen | pack -revision N -out FILE | verify -in FILE")
+	usage := errors.New("用法：pluginpack keygen | pack -revision N -out FILE | verify -in FILE | engine -from VERSION -platform OS-ARCH -source DIR -archive FILE -out DIR")
 	if len(args) == 0 {
 		return usage
 	}
 	mode := args[0]
+	if mode == "engine" {
+		return engine(args[1:], out)
+	}
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	var keyPath, output, input string
 	var revision int

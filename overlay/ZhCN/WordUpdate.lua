@@ -95,10 +95,10 @@ function update.new(path,hasGlyph,apply)
             return b
         end
         confirming=panel:attach(c,label,button)
-        c.version=label(86,function() return "^7简中词库    ·    "..self:summary() end)
-        c.info=label(109,function() return "^xD7C599"..messages[self.status] end)
-        c.check=button(-119,132,226,"检查并应用词库更新",function() self:check(false) end)
-        c.auto=button(119,132,226,function()
+        c.version=label(146,function() return "^7简中词库    ·    "..self:summary() end)
+        c.info=label(169,function() return "^xD7C599"..messages[self.status] end)
+        c.check=button(-119,192,226,"检查并应用词库更新",function() self:check(false) end)
+        c.auto=button(119,192,226,function()
             return store.mode=="auto" and "自动更新 · 已开启" or "自动更新 · 已关闭"
         end,function()
             local mode=store.mode=="auto" and "manual" or "auto"
@@ -107,13 +107,13 @@ function update.new(path,hasGlyph,apply)
             reload()
         end)
         c.auto.tooltipText="启动时和每隔 12 小时先查 Gitee，必要时再查 GitHub。\n启用时恢复上次验证的缓存。不会上传构筑。"
-        c.reset=button(-119,165,226,"恢复内置词库",function()
+        c.reset=button(-119,225,226,"恢复内置词库",function()
             if not store:setMode("builtin") then self.status="disk" return end
             reload()
             self.status="builtin"
         end)
         if sample then
-            c.sample=button(119,165,226,function() return self.preview and "退出试用" or "试用示例" end,function()
+            c.sample=button(119,225,226,function() return self.preview and "退出试用" or "试用示例" end,function()
                 if self.preview then
                     reload()
                     self.status="idle"
@@ -126,9 +126,9 @@ function update.new(path,hasGlyph,apply)
             c.sample.enabled=available
             c.sample.tooltipText="仅在内存中试用示例词条，退出试用或重启后恢复。"
         end
-        c.close=button(158,429,148,"关闭",function() main:ClosePopup() end)
+        c.close=button(158,489,148,"关闭",function() main:ClosePopup() end)
         c.close.enabled=true
-        main:OpenPopup(532,474,"更新管理",c,nil,nil,"close")
+        main:OpenPopup(532,534,"更新管理",c,nil,nil,"close")
     end
     return self
 end

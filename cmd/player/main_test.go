@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -189,11 +190,11 @@ func TestBusyStoreCancelAndRetry(t *testing.T) {
 		}
 		return false, nil
 	})
-	if err != nil || lock != nil || next.state != (state{}) {
+	if err != nil || lock != nil || !reflect.DeepEqual(next.state, state{}) {
 		t.Fatal("cancel should leave the new launcher idle", err)
 	}
 	after := player{root: root}
-	if err = after.load(); err != nil || after.state != old.state {
+	if err = after.load(); err != nil || !reflect.DeepEqual(after.state, old.state) {
 		t.Fatal("cancel changed the saved selection", err)
 	}
 

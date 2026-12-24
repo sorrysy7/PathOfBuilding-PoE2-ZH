@@ -177,6 +177,19 @@ func TestPluginMirrorCancelled(t *testing.T) {
 	}
 }
 
+func TestUnpublishedPluginChannel(t *testing.T) {
+	rt := feedTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "gitee.com" {
+			return feedReply(200, []byte("[]\n")), nil
+		}
+		return feedReply(404, nil), nil
+	})
+	p := newPilot(t)
+	if _, status := p.selectPluginFeed(context.Background(), testPluginName, rt); status != "missing" {
+		t.Fatal(status)
+	}
+}
+
 func TestPluginMirrorRejectsInvalidFiles(t *testing.T) {
 	file := giteeFile(t, []byte("x"))
 	for _, body := range [][]byte{
@@ -257,12 +270,30 @@ func checkLivePluginFeeds(t *testing.T, feeds ...string) {
 		t.Fatal(err)
 	}
 	target := pluginpack.Target{Engine: engine, Host: spec.Plugin, ABI: slots.ABI, Contract: slots.Digest(cfg)}
+	// The first installer for an engine ships before that engine's first
+	// hotfix. Always verify the published r4 channel as well and reject any
+	// difference between the two sites, including a one-sided 404.
+	legacy := pluginpack.Target{Engine: "0.26.0", Host: "1.7.0", ABI: slots.ABI, Contract: stableContract}
+	checkLiveTarget(t, legacy, false, feeds...)
+	if legacy != target {
+		checkLiveTarget(t, target, true, feeds...)
+	}
+}
+
+func checkLiveTarget(t *testing.T, target pluginpack.Target, allowEmpty bool, feeds ...string) {
+	t.Helper()
 	key := pluginpack.PublicKey()
 	var prior []byte
+	missing := 0
+	name := target.Engine + "-" + target.Host + ".json"
 	for _, feed := range feeds {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		body, status := readPluginFeed(ctx, nil, engine+"-"+spec.Plugin+".json", feed)
+		body, status := readPluginFeed(ctx, nil, name, feed)
 		cancel()
+		if allowEmpty && status == "missing" {
+			missing++
+			continue
+		}
 		if status != "" {
 			t.Fatalf("feed=%s: %s", feed, status)
 		}
@@ -279,5 +310,11 @@ func checkLivePluginFeeds(t *testing.T, feeds ...string) {
 			t.Fatal("feeds differ")
 		}
 		prior = body
+	}
+	if missing > 0 {
+		if missing != len(feeds) {
+			t.Fatalf("%s: missing on %d of %d sites", name, missing, len(feeds))
+		}
+		t.Logf("%s not published on either site, using built-in plugins", name)
 	}
 }

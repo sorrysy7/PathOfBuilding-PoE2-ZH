@@ -1,4 +1,4 @@
--- Simplified Chinese display layer for PoB2 v0.26.0. Internal names, import,
+-- Simplified Chinese display layer for PoB2 v0.28.0. Internal names, import,
 -- saving and numeric calculations stay in the original English data model.
 local render = LoadModule("ZhCN/Render")
 local pack = LoadModule("ZhCN/Dict")

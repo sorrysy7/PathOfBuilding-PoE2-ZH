@@ -1,5 +1,6 @@
 -- One working copy per modal. A ranked row replaces the selected socket
 -- in the current draft. The footer always compares the draft to the live item.
+local Regalia=LoadModule("Adapter/CalcFixes/CraftRegalia")
 local Bench={}
 Bench.__index=Bench
 local perPage=6
@@ -37,6 +38,7 @@ end
 local function name(item,i)
     if (item.itemSocketCount or 0)<i then return L("未开孔","No socket") end
     local rune=item.runes[i]
+    if rune==Regalia.marker then return L("仅计华服","Count only") end
     return rune and rune~="None" and tr(rune) or L("空孔","Empty")
 end
 local function metric(output,key)
@@ -91,7 +93,7 @@ function Bench:filter()
     local q=self.controls.zhAugmentSearch.buf:lower()
     self.filtered={}
     for _,row in ipairs(self.rows) do
-        local match=not row.locked and row.name~="None"
+        local match=not row.locked and row.name~="None" and row.name~=Regalia.marker
         for t in q:gmatch("%S+") do
             if not row.words:find(t,1,true) then match=false break end
         end
@@ -186,24 +188,35 @@ function Bench.new(owner,b,item,key,slotName,api)
         owner.manager:open(owner.id)
     end)
     c.back.enabled=function() return self.item==self.original end
-    c.name=button(138,26,386,function()
-        return clip(slotName.."  /  "..tr(item.name or item.baseName),375)
+    c.name=button(138,26,246,function()
+        return clip(slotName.."  /  "..tr(item.name or item.baseName),236)
     end,function() end)
     c.name.tooltipFunc=function(tip)
         tip:Clear()
         b.itemsTab:AddItemTooltip(tip,self.item,b.itemsTab.slots[key],nil,465)
     end
+    c.corrupt=button(392,26,130,function()
+        return L("腐化至 ","Corrupt to ")..api.corruptLimit(self.item)..L(" 孔"," slots")
+    end,function()
+        local draft,reason=api.corrupt(b,self.item)
+        apply(self,draft,reason,draft and draft.itemSocketCount)
+    end)
+    c.corrupt.enabled=function() return api.canCorrupt(self.item) end
+    c.corrupt.shown=function() return api.corruptLimit(self.item)>0 end
+    c.corrupt.tooltipText=L("模拟普通孔开满后，腐化再增加一个空孔。点击应用后才会修改装备。",
+        "Simulate one extra corruption socket after normal sockets. Apply to commit.")
     c.count=label(537,29,function()
-        return gold..L("孔位 ","Sockets ")..self.item.itemSocketCount.." / "..api.capacity(self.original)
+        return gold..L("孔位 ","Sockets ")..self.item.itemSocketCount.." / "..api.capacity(self.item)
     end)
     c.add=button(669,26,41,"+",function() self:resize(1) end)
     c.remove=button(720,26,41,"-",function() self:resize(-1) end)
-    c.add.enabled=function() return self.item.itemSocketCount<api.capacity(self.original) end
-    c.remove.enabled=function() return self.item.itemSocketCount>0 and not (item.mirrored or item.sanctified or item.corrupted) end
+    c.add.enabled=function() return not self.item.corrupted and self.item.itemSocketCount<api.capacity(self.item) end
+    c.remove.enabled=function() return self.item.itemSocketCount>0 and not (self.item.mirrored or self.item.sanctified or self.item.corrupted or self.item.doubleCorrupted) end
     c.add.tooltipText=L("新增一个空孔","Add an empty socket")
     c.remove.tooltipText=L("移除最后一个空孔","Remove the empty last socket")
-    local w=math.floor(622/math.max(2,api.capacity(item)))
-    for i=1,math.min(6,api.capacity(item)) do
+    local available=math.max(api.capacity(item),api.canCorrupt(item) and api.corruptLimit(item) or 0)
+    local w=math.floor(622/math.max(2,available))
+    for i=1,math.min(6,available) do
         local change=button(18+(i-1)*w,62,w-6,function() return clip(i.."   "..name(self.item,i),w-14) end,function()
             self.index=i
             self.error=nil
@@ -285,13 +298,25 @@ function Bench.new(owner,b,item,key,slotName,api)
             return muted..L(stat[2],stat[3]).."   ^7"..describe(v0).."  "..L("→","->").."  "..describe(v1)
         end,15)
     end
-    c.reset=button(18,467,124,L("恢复原装备","Reset"),function() apply(self,self.original,nil,1) end)
+    local bottom=467
+    if Regalia.is(item) then
+        c.regalia=label(18,460,function() return gold..clip(Regalia.describe(self.item),738) end,15)
+        c.fill=button(155,494,170,L("补记此孔已镶嵌","Mark filled"),function() self:change(Regalia.marker) end)
+        c.fill.enabled=function()
+            local rune=self.item.runes[self.index]
+            return not self.issue and (not rune or rune=="None")
+        end
+        c.fill.tooltipText=L("仅用于旧档丢失名称且确认已镶嵌的孔。只计算华服词缀，选中真实增幅器可补全自身效果。",
+            "For a known filled socket with a missing name. Grants chest bonuses only. Choose the actual augment for its stats.")
+        bottom=494
+    end
+    c.reset=button(18,bottom,124,L("恢复原装备","Reset"),function() apply(self,self.original,nil,1) end)
     c.reset.enabled=function() return self.item~=self.original end
-    c.save=button(490,467,143,L("应用到装备","Apply to item"),function() self:commit() end)
+    c.save=button(490,bottom,143,L("应用到装备","Apply to item"),function() self:commit() end)
     c.save.enabled=c.reset.enabled
-    c.close=button(646,467,115,L("取消","Cancel"),close)
+    c.close=button(646,bottom,115,L("取消","Cancel"),close)
     self:refresh()
-    self.dialog=owner.manager:popup(owner.id,780,509,L("增幅器试算","Compare augments"),c,nil,nil,"close")
+    self.dialog=owner.manager:popup(owner.id,780,bottom+42,L("增幅器试算","Compare augments"),c,nil,nil,"close")
     return self
 end
 return Bench

@@ -1,4 +1,4 @@
--- Exact 0.26.0 tree lines only. Read by ConditionalGains before loading the
+-- Exact 0.28.0 tree lines only. Read by ConditionalGains before loading the
 -- tree. Each returned list belongs to one node, not to all skills or all builds.
 return function(add)
     local function cond(var,neg) return {type="Condition",var=var,neg=neg} end
@@ -174,9 +174,9 @@ return function(add)
     end
     local resists={}
     for _,element in ipairs({"Fire","Cold","Lightning"}) do
-        resists[#resists+1]=stat(element.."ResistMax","BASE",1,cond("HitBy"..element.."DamageRecently"))
+        resists[#resists+1]=stat(element.."ResistMax","BASE",2,cond("HitBy"..element.."DamageRecently"))
     end
-    add("+1% to Maximum Resistances of each Elemental Damage Type you have been Hit with Recently",unpack(resists))
+    add("+2% to Maximum Resistances of each Elemental Damage Type you have been Hit with Recently",unpack(resists))
     check("Take -150 Physical Damage from Hits while you have Defiler","PhysicalDamageTakenWhenHit","BASE",-150,"ZhDefiler")
     check("Take 50% less Damage over Time if you've started taking Damage over Time in the past second","DamageTakenOverTime","MORE",-50,"ZhDotNew")
     check("Take 50% more Damage over Time if you haven't started taking Damage over Time in the past second","DamageTakenOverTime","MORE",50,"ZhDotOld")

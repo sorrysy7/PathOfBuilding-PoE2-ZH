@@ -16,7 +16,7 @@ func TestReleaseAndLegacyLayout(t *testing.T) {
 		t.Fatal("legacy layout lost the original host display version")
 	}
 	l.Release = ClientVersion
-	if !l.Valid() || l.DisplayVersion() != "1.7.1" || l.Plugin != "1.7.0" ||
+	if !l.Valid() || l.DisplayVersion() != "1.8.0" || l.Plugin != "1.7.0" ||
 		sourceName(l, "Launch.lua") != "Plugins/1.7.0/Bootstrap.lua" {
 		t.Fatal("release changed the signed plugin directory or displayed the wrong version")
 	}

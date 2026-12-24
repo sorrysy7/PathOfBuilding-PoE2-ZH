@@ -1,4 +1,4 @@
--- 0.26.0 passive tree presentation. The lock predicate is shared with the
+-- 0.28.0 passive tree presentation. The lock predicate is shared with the
 -- allocator and calculator. Revealing a node never changes its prerequisites.
 local support = [=[
 local function zhTreeActive(spec)
@@ -152,7 +152,10 @@ return function(source)
     replace("if effect and not launch.devModeAlt", "if effect and not zhClosed and not launch.devModeAlt")
     replace("local shouldFadeOut = not self.showHeatMap", "local shouldFadeOut = not zhClosed and not self.showHeatMap")
     local overlay = "self:DrawAsset(overlayImage, scrX, scrY, scale)"
-    replace(overlay, [=[
+    -- Quest artwork has its own earlier DrawAsset call since 0.27. Match
+    -- the normal overlay by the start-node tint reset that follows it.
+    local reset = "\n\t\t\tif not self.showHeatMap and not launch.devModeAlt and not node.alloc"
+    replace(overlay..reset, [=[
             if zhClosed then SetDrawColor(1, 0.70, 0.36) end
             ]=]..overlay..[=[
 
@@ -163,7 +166,7 @@ return function(source)
                 else
                     SetDrawColor(1,1,1)
                 end
-            end]=])
+            end]=]..reset)
     replace("if node == hoverNode and (not node.unlockConstraint or self:checkUnlockConstraints(build, node))",
             "if node == hoverNode and (not node.unlockConstraint or zhReveal(spec) or self:checkUnlockConstraints(build, node))")
     replace("launch.devModeAlt, build.outputRevision, build.spec.allocMode)",

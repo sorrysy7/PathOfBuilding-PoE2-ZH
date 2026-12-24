@@ -118,7 +118,7 @@ function View:help()
         L("生存分按有效生命同法计算。总分取可计算项目的平均值。","Survival uses effective hit pool (EHP). The score averages the available axes."),
         L("两项最高值可能来自不同装备。100 分仅说明这批参照没有更高数值。","Maxima may come from different items. 100 only refers to this item pool."),
         L("属性或抗性不足的方案仅表示潜力。冲突、主技能失效等不计分。","Potential includes stat or resistance gaps. Conflicts and invalid skills are excluded."),
-        L("请在配置的任务奖励中核对剧情属性和精魂，重新打开顾问后会自动重算。","Check quest rewards in Configuration. Reopening after changes recalculates scores."),
+        L("请在天赋树的任务奖励中核对属性和精魂，重新打开顾问后会自动重算。","Check quest rewards on the passive tree. Reopening after changes recalculates scores."),
         L("传奇特殊机制和手感可能没有体现在面板里，点装备名称查看词缀。","Open an item for its special effects. Some mechanics are not in the numbers."),
     }
     for i,line in ipairs(lines) do c[i]=label(21,29+(i-1)*30,16,(i==1 and gold or white)..fit(line,660,16)) end
@@ -197,10 +197,13 @@ function View:home(c)
     local top=slots and slots[1]
     local n=math.max(3,math.floor((h-189)/34))
     local v=report.spirit.."/"..report.maxSpirit
-    self:button(c,"quests",w-353,22,170,L("剧情精魂 ","Quest Spirit ")..v,function()
+    self:button(c,"quests",w-353,22,170,L("任务精魂 ","Quest Spirit ")..v,function()
         self:close()
-        report.build.viewMode="CONFIG"
-    end,L("进入配置。请在任务奖励中勾选已经完成的剧情奖励。","Open Configuration to check your Quest Rewards."))
+        local b=report.build
+        b.viewMode="TREE"
+        local target=b.spec.nodes[46213]
+        if target and target.isQuestReward then b.treeTab.jumpToNode=target end
+    end,L("在天赋树中核对任务奖励。剧情精魂共 100 点，另有 10 点来自恩惠。","View quest rewards on the tree. Campaign Spirit totals 100, plus 10 from Uhtred's Boon."))
     self:button(c,"help",w-172,22,152,L("评分依据","Scoring"),function() self:help() end)
     if report.error then
         c.warn=label(20,29,18,warm..L("无法读取当前构筑，请检查配置后重算。","Check the build and recalculate."))

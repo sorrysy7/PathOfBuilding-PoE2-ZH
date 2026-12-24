@@ -1,5 +1,5 @@
 -- The input is data. No Lua evaluation, remote paths, format strings or patterns.
-local channel=os.getenv("POB2_WORD_CHANNEL") or "0.26.0-zh.3"
+local channel=os.getenv("POB2_WORD_CHANNEL") or "0.28.0-zh.1"
 assert(channel:match("^%d+%.%d+%.%d+%-zh%.%d+$"),"Invalid language channel")
 local pack = { client = channel, maxSize = 262144 }
 local function numbers(s)

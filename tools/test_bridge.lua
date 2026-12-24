@@ -142,5 +142,14 @@ Implicits: 0
     spec:AllocNode(spec.nodes[13437])
     assert(spec.allocNodes[46444] and spec.allocNodes[13437] and spec.allocNodes[49122] and not spec.allocNodes[32805])
     paid()
+    local reward=assert(spec.nodes[46213])
+    assert(reward.isQuestReward)
+    spec:AllocNode(reward)
+    assert(reward.alloc and reward.allocMode==0)
+    paid()
+    -- Even if a legacy export associates a quest reward with one weapon,
+    -- the bonus is shared no matter which set is currently selected.
+    fixture({}, {}, {46213}, 1)
+    assert(build.spec.allocNodes[46213] and build.spec.allocNodes[46213].allocMode==0)
     output("BRIDGE", #common, "Duelist, hidden hub, weapon-set isolation, native effects, XML roundtrip and undo")
 end

@@ -1,6 +1,5 @@
--- 0.26.0 shipped the 1_0 tree without recipes. Preserve the native Item,
--- NotableDBControl, power-stat definitions, replacement calculator and undo.
-local recipes = LoadModule("Adapter/CalcFixes/CraftRecipes")
+-- 0.28.0 owns recipe data and icons. Add the searchable material names
+-- and compare complete items without touching the native node recipes.
 local A = {}
 A.__index = A
 
@@ -55,19 +54,20 @@ local function snapshot(item)
     if copy.Object==item then copy.Object=copy end
     copy.runeModLines={}
     for i,line in ipairs(item.runeModLines or {}) do copy.runeModLines[i]=copyTable(line,true) end
-    return copy:BuildRaw()
+    return copy
 end
-local function candidate(raw, id, index, node)
-    local nextItem = new("Item"):Item(raw)
-    nextItem.id = id
-    local oils = slots(nextItem)
-    local pos = oils[index] and oils[index].index or #nextItem.enchantModLines+1
-    if oils[index] then table.remove(nextItem.enchantModLines,pos) end
-    if node then
-        table.insert(nextItem.enchantModLines,pos,{enchant=true,line="Allocates "..rawName(node)})
+-- Let ItemsTab do the actual anoint and item parsing. Map our oil-only
+-- selection to the native enchantment index without changing the open editor.
+local function candidate(owner, item, index, node)
+    local oil = slots(item)[index]
+    local editor = {
+        displayItem=item,
+        anointEnchantSlot=oil and oil.index or #item.enchantModLines+1,
+    }
+    if node and rawName(node)~=node.dn then
+        node=setmetatable({dn=rawName(node)},{__index=node})
     end
-    nextItem:BuildAndParseRaw()
-    return nextItem
+    return owner.nativeAnoint(editor,node)
 end
 
 function A:recipe(node)
@@ -87,20 +87,21 @@ end
 local function detach(self)
     for i=#self.undo,1,-1 do self.undo[i]() end
     self.undo={}
-    self.tab,self.viewer,self.last=nil,nil,nil
+    self.tab,self.viewer,self.last,self.nativeAnoint=nil,nil,nil,nil
 end
 
 local function showRecipe(self,viewer)
     local original=viewer.AddNodeName
     attach(self,viewer,"AddNodeName",function(v,tip,node,b,...)
         original(v,tip,node,b,...)
-        if not active(self,b) or node.infoRecipe then return end
+        if not active(self,b) then return end
         if node.type=="Keystone" and not node.recipe then
             tip:AddLine(14,"^8"..L("此核心天赋无涂油配方","This keystone has no anoint recipe."))
             return
         end
-        if not self.added[node.id] then return end
-        tip:AddLine(15,ink(L("涂油   ","Instil   ")..recipeText(self.added[node.id])))
+        local recipe=self:recipe(node)
+        if not recipe then return end
+        tip:AddLine(15,ink(L("涂油   ","Instil   ")..recipeText(recipe)))
         if ambiguous[node.id] then
             tip:AddLine(14,"^7"..L("同名天赋  #","Same-name passive  #")..node.id)
         end
@@ -118,6 +119,7 @@ function A:tick(b)
     attach(self,view,"zhOilNames",names)
     if tab.socketViewer and tab.socketViewer~=view then showRecipe(self,tab.socketViewer) end
     local oldShow, oldMake=tab.AnointDisplayItem, tab.anointItem
+    self.nativeAnoint=oldMake
     attach(self,tab,"AnointDisplayItem",function(t,index)
         if not active(self,b) then return oldShow(t,index) end
         local ok,msg=self:open(b,t.displayItem,index)
@@ -125,7 +127,7 @@ function A:tick(b)
     end)
     attach(self,tab,"anointItem",function(t,node)
         if not active(self,b) then return oldMake(t,node) end
-        return candidate(snapshot(t.displayItem),t.displayItem.id,t.anointEnchantSlot or 1,node)
+        return candidate(self,snapshot(t.displayItem),t.anointEnchantSlot or 1,node)
     end)
     for i=1,4 do
         local button=tab.controls["displayItemAnoint"..(i>1 and i or "")]
@@ -149,24 +151,12 @@ function A:setEnabled(on)
     self.enabled=on
     local tree=self.tree
     if not tree then return end
-    if on then
-        for id,r in pairs(recipes) do
-            local n=tree.nodes[id]
-            if n and not n.recipe and not n.infoRecipe then
-                self.added[id]=r
-                n.recipe=r -- also restores native oil: searches
-            end
-        end
-    else
+    if not on then
         if self.viewer then
             self.viewer.searchStrCached=nil
             if self.viewer.tooltip then self.viewer.tooltip:Clear() end
         end
         detach(self)
-        for id,r in pairs(self.added) do
-            if tree.nodes[id].recipe==r then tree.nodes[id].recipe=nil end
-        end
-        self.added={}
     end
     local b=self.app.mode=="BUILD" and self.app.modes.BUILD
     if b and b.spec and b.spec.tree==tree then
@@ -182,7 +172,7 @@ function A.compat(app)
     if not tree or tree.treeVersion~="1_0" then return end
     local function register(id,name)
         local n=tree.nodes[id]
-        if n and n.type=="Notable" and not n.ascendancyName and n.dn==name then
+        if n and n.recipe and (n.type=="Notable" or id==57617) and not n.ascendancyName and n.dn==name then
             local key=rawName(n):lower()
             if not tree.notableMap[key] then tree.notableMap[key]=n end
         end
@@ -190,11 +180,14 @@ function A.compat(app)
     for id,dn in pairs(ambiguous) do register(id,dn) end
     register(37742,"Shuriken ")
     register(46683,"Inherited Strength ")
+    -- ResolveGrantedPassiveNodes already handles sockets like Zarokh's Gift.
+    -- This Normal node has a native recipe but no name lookup in 0.28.0.
+    register(57617,"Shapeshifted Damage")
     return tree
 end
 
 function A.install(app)
-    local self=setmetatable({app=app,tree=A.compat(app),added={},undo={}},A)
+    local self=setmetatable({app=app,tree=A.compat(app),undo={}},A)
     self:setEnabled(true)
     return self
 end
@@ -239,7 +232,7 @@ local function matches(db,node)
 end
 
 local function result(db,node,full)
-    local item=node and candidate(db.raw,db.source.id,db.slot,node) or db.source
+    local item=node and candidate(db.owner,db.snapshot,db.slot,node) or db.source
     local calc=db.itemsTab.build.calcsTab:GetMiscCalculator()
     return calc({repSlotName=db.itemSlot,repItem=item},full)
 end
@@ -352,7 +345,7 @@ local function preview(db,tip,node)
             "Already allocated. No double benefit. Replacing it may lose the old anoint.")))
     end
     local calc=b.calcsTab:GetMiscCalculator()
-    local after=candidate(db.raw,db.source.id,db.slot,node)
+    local after=candidate(db.owner,db.snapshot,db.slot,node)
     local a=calc({repSlotName=db.itemSlot,repItem=db.source})
     local c=calc({repSlotName=db.itemSlot,repItem=after})
     local num=b:AddStatComparesToTooltip(tip,a,c,L("^7相对当前装备的变化","^7Changes to current item"))
@@ -464,7 +457,8 @@ function A:open(b,item,index)
     local db=new("NotableDBControl"):NotableDBControl(tl,{12,71,w-24,h-140},tab,b.spec.tree.nodes,"ANOINT")
     db.itemSlot=item:GetPrimarySlot()
     db.owner=self
-    db.raw,db.source,db.oils,db.slot=snapshot(item),item,oils,index
+    db.snapshot=snapshot(item)
+    db.raw,db.source,db.oils,db.slot=db.snapshot:BuildRaw(),item,oils,index
     controls.notableDB=db
     controlLayout(db,w-24)
     local slotList={}
@@ -488,11 +482,11 @@ function A:open(b,item,index)
     end
     local function submit(node)
         if not ready() or not node and not oils[db.slot] then return end
-        if tab.displayItem and tab.displayItem~=item or not draft and tab.items[item.id]~=item or snapshot(item)~=db.raw then
+        if tab.displayItem and tab.displayItem~=item or not draft and tab.items[item.id]~=item or snapshot(item):BuildRaw()~=db.raw then
             app:OpenMessagePopup(L("涂油","Anoint"),L("装备已变化，请重新打开。","The item changed. Reopen the dialog."))
             return
         end
-        local ok,updated=pcall(candidate,db.raw,item.id,db.slot,node)
+        local ok,updated=pcall(candidate,self,db.snapshot,db.slot,node)
         if not ok or not updated or updated.base~=item.base then
             app:OpenMessagePopup(L("涂油","Anoint"),L("无法生成涂油，装备未修改。","Cannot apply anoint. No changes made."))
             return

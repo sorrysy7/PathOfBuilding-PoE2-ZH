@@ -21,8 +21,8 @@ func (s source) origins() []origin {
 	switch s {
 	case portable:
 		list = append(list,
-			origin{"https://api.github.com/repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/assets/878573921", binary},
-			origin{"https://downloads.sourceforge.net/project/path-building-poe2.mirror/v0.26.0/" + s.name, binary})
+			origin{"https://api.github.com/repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/assets/933319327", binary},
+			origin{"https://downloads.sourceforge.net/project/path-building-poe2.mirror/v0.28.0/" + s.name, binary})
 	case macDMG:
 		list = append(list, origin{"https://api.github.com/repos/stevschmid/PathOfBuilding-Mac/releases/assets/538250553", binary})
 	default:

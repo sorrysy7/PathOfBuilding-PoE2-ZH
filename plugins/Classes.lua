@@ -1,4 +1,4 @@
--- Adapters for the 0.26.0 UI. All edits operate on the local module string.
+-- Adapters for the 0.28.0 UI. All edits operate on the local module string.
 -- Callers verify the original file hashes before loading these adapters.
 -- Match literals only. If the expected context changes, fail before evaluation.
 local adapters = {}
@@ -54,6 +54,18 @@ adapt("PassiveTree", function(replace)
 end)
 
 adapt("ConfigTab", function(replace)
+    -- Only the Glory condition is a one-to-one replacement. Clear the old
+    -- key, or saving the new native switch as false could revive it on load.
+    local migrate='local legacyText = configSet.input and configSet.input.customMods or ""'
+    replace(migrate, [[
+        local input = configSet.input
+        if input and input.conditionZhGlory20 ~= nil then
+            if input.conditionUsedGlorySkillInPast20Sec == nil then
+                input.conditionUsedGlorySkillInPast20Sec = input.conditionZhGlory20
+            end
+            input.conditionZhGlory20 = nil
+        end
+        ]] .. migrate)
     local init = 'self.modList = modList'
     replace(init, init .. [[
     if modLib.zhPassives and modLib.zhPassives.enabled then
@@ -273,9 +285,7 @@ adapt("Modules/Build", function(replace)
     replace("function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink)",
             "function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink, zhQuestRewards)")
     local output = "-- Build calculation output tables"
-    replace(output, [[if zhQuestRewards then
-        LoadModule("Adapter/CalcFixes/ImportRewards").restore(self.configTab, zhQuestRewards)
-    end
+    replace(output, [[LoadModule("Adapter/CalcFixes/ImportRewards").restore(self, zhQuestRewards)
     ]] .. output)
 end)
 
@@ -336,12 +346,14 @@ end
             'if not zhImport.load(self, self.build.dbFileName, self.build.buildName) then return end')
     replace('self.build:Shutdown()\n\t\t\tself.build:Init(false, "Imported build", self.importCodeXML, false, self.importCodeSite and self.controls.importCodeIn.buf or nil)\n\t\t\tself.build.viewMode = "TREE"',
             'zhImport.openNew(self)')
-    -- The character/JSON path has no XML. Keep unrelated boss progression.
+    -- Quest rewards are passive nodes as of 0.27. Boss progression is still
+    -- imported independently via ImportQuestRewardConfig.
     local quest = "function ImportTabClass:ImportQuestRewardConfig(questStats)"
-    replace(quest, quest .. "\n" .. [[
-    if not questStats then return end
-    local keepRewards = zhImport.selected(self)]])
-    replace("if quest.useConfig == true then", "if not keepRewards and quest.useConfig == true then")
+    replace(quest, quest .. "\n    if not questStats then return end")
+    local import = "function ImportTabClass:ImportPassiveTreeAndJewels(charData)"
+    replace(import, import .. "\n    local rewards = zhImport.selected(self) and zhImport.snapshot(self.build.spec)")
+    local undo = "self.build.spec:AddUndoState()\n\tself:ImportQuestRewardConfig(charPassiveData.quest_stats)"
+    replace(undo, "if rewards then zhImport.restore(self.build, rewards, true) end\n\t"..undo)
 end)
 
 adapt("TradeQuery", function(_, span)
@@ -409,7 +421,7 @@ end
 ]])
 end)
 
--- A conditional passive can itself connect its prerequisites. In 0.26.0
+-- A conditional passive can itself connect its prerequisites. In 0.28.0
 -- registering refund dependencies before checking reachability disconnects
 -- the whole branch when the player refunds the longer route around it.
 adapt("PassiveSpec", function(replace)
@@ -426,12 +438,14 @@ adapt("PassiveSpec", function(replace)
     local alloc="function PassiveSpecClass:AllocNode(node, altPath)"
     replace(alloc,alloc..[[
     local planner = modLib and modLib.zhTree
-    if planner and planner.enabled and (planner.lock(self,node,self.allocMode) or planner.assignMastery(self,node)) then return end
+    if planner and planner.enabled and planner.lock(self,node,self.allocMode) then return end
     ]])
+    -- Native AllocNode now handles exclusive weapon mastery choices. The
+    -- per-set counters still run outside CountAllocNodes' isFreeAllocate guard.
     local count="if node.allocMode == 1 then"
     replace(count,[[
-        if modLib and modLib.zhTree and modLib.zhTree.enabled and modLib.zhTree.mastery(self,node) then
-            -- One free weapon mastery per set, excluded from spent points.
+        if modLib and modLib.zhTree and modLib.zhTree.enabled and node.isFreeAllocate then
+            -- Do not spend weapon points on a free mastery or a quest reward.
         else]]..count)
     local path="-- Allocate all nodes along the path"
     replace(path,[[

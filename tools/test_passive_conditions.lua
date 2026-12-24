@@ -52,6 +52,52 @@ Implicits: 0
     local function enemy(name) return env().enemyDB:Sum("INC",nil,name) end
     local function out() return build.calcsTab.mainOutput end
     local spell="FireballPlayer"
+    -- Importing a legacy config maps Glory across all sets. The native
+    -- low-life and hit switches affect more than one passive: do not infer them.
+    load([=[<PathOfBuilding2>
+      <Build targetVersion="0_1" className="Sorceress" level="80" viewMode="CONFIG"/>
+      <Config activeConfigSet="1">
+        <ConfigSet id="1">
+          <Input name="conditionZhGlory20" boolean="true"/>
+          <Input name="conditionZhLowHit8" boolean="true"/>
+        </ConfigSet>
+        <ConfigSet id="2">
+          <Input name="conditionZhGlory20" boolean="true"/>
+          <Input name="conditionUsedGlorySkillInPast20Sec" boolean="false"/>
+        </ConfigSet>
+      </Config>
+    </PathOfBuilding2>]=])
+    local sets=build.configTab.configSets
+    assert(sets[1].input.conditionUsedGlorySkillInPast20Sec and not sets[2].input.conditionUsedGlorySkillInPast20Sec)
+    assert(not sets[1].input.conditionLowLife and not sets[1].input.conditionBeenHitRecently)
+    assert(main.pluginManager:open("calc-fixes"))
+    assert(main.popups[1].controls.example.label:find("低血",1,true))
+    main:ClosePopup()
+    set({conditionUsedGlorySkillInPast20Sec=false})
+    local saved=build:SaveDB("config")
+    assert(not saved:find("conditionZhGlory20",1,true))
+    load(saved)
+    assert(not build.configTab.configSets[1].input.conditionUsedGlorySkillInPast20Sec)
+
+    setup(spell,nil,9323,55048,18419)
+    local function moreDamage()
+        local skill=env().player.mainSkill
+        return skill.skillModList:More(skill.skillCfg,"Damage")
+    end
+    local initial=moreDamage()
+    local rage=sum("BASE","MaximumRage")
+    local maxResist=sum("BASE","ElementalResistMax")
+    set({conditionUsedGlorySkillInPast20Sec=true,conditionBeenHitRecently=true,conditionLowLife=true,conditionHaveTotem=true})
+    local nativeDPS=out().TotalDPS
+    local function native()
+        assert(math.abs(moreDamage()/initial-1.20)<0.0001 and out().TotalDPS==nativeDPS)
+        assert(sum("BASE","MaximumRage")==rage+15 and sum("BASE","ElementalResistMax")==maxResist+1)
+    end
+    native()
+    switch(false) frame()
+    native()
+    switch(true) frame()
+    native()
     setup(spell,nil,37967,3698,37046,48617,2967,4447)
     local base=sum("INC","Damage")
     local dps=out().TotalDPS
@@ -99,7 +145,17 @@ Implicits: 0
         assert(not env().modDB:Flag(nil,"BleedImmune","PoisonImmune"))
         switch(true) frame()
     end
-    setup(spell,"Twig Circlet",10451,17553,19573,38479,2843)
+    setup(spell,nil,43250)
+    local function maximum(element) return env().modDB:Sum("BASE",nil,element.."ResistMax") end
+    local fire,cold,lightning=maximum("Fire"),maximum("Cold"),maximum("Lightning")
+    set({conditionHitByFireDamageRecently=true})
+    assert(maximum("Fire")==fire+2 and maximum("Cold")==cold and maximum("Lightning")==lightning)
+    switch(false) frame()
+    assert(maximum("Fire")==fire)
+    switch(true) frame()
+    assert(maximum("Fire")==fire+2)
+    -- Teachings of the Brotherhood is locked until Oath of Brotherhood is taken.
+    setup(spell,"Twig Circlet",20677,10451,17553,19573,38479,2843)
     local delay=out().EnergyShieldRechargeDelay
     assert(not env().modDB:Flag(nil,"BleedImmune","PoisonImmune"))
     set({conditionInStealth=true,enemyDistance=31})
@@ -126,7 +182,7 @@ Implicits: 0
     set({conditionZhExtract8=false,conditionZhDamaging8=false})
     assert(sum("INC","Damage")==normal)
 
-    setup(spell,nil,64326,2516,26563,27417,47994)
+    setup(spell,nil,64326,2516,26563,9609,47994)
     local crit=sum("INC","CritChance")
     local total=out().TotalDPS
     set({conditionZhSpentHeat=true,conditionZhSpentDefiler=true,conditionZhPowerSpent=true,ZhTrapOrder="ZhTrap1"})
@@ -139,7 +195,7 @@ Implicits: 0
     setup("ExplosiveGrenadePlayer",nil,64326)
     set({conditionZhSpentHeat=true})
     assert(sum("BASE","DamageGainAsFire")==15)
-    setup("FireTrapPlayer",nil,27417,47994)
+    setup("FireTrapPlayer",nil,9609,47994)
     for i,chance in ipairs({11,33,66}) do
         set({ZhTrapOrder="ZhTrap"..i})
         assert(sum("BASE","LuckyHitsChance")==chance)

@@ -6,6 +6,7 @@ local originalLoad, originalProtected = LoadModule, PLoadModule
 local session=os.getenv("POB2_SESSION")
 local hash=os.getenv("POB2_MODULE_HASH")
 local signed=session and hash and hash~="" and os.getenv("POB2_ADDONS")=="1"
+local guarded=signed or (session and os.getenv("POB2_MANAGED_ENGINE")=="1")
 local function signal(name)
     local f=assert(io.open(session.."/"..name,"wb"))
     assert(f:write(name))
@@ -90,6 +91,9 @@ function launch:ApplyUpdate() self:CheckForUpdate(false) end
 local function healthy(app)
     local manager=assert(app.pluginManager)
     assert(not manager.invalid and not app.zhGainsFailed and not app.zhTreeInputFailed)
+    for _,entry in ipairs(manager.entries) do
+        assert(entry.compatible and not entry.failed,entry.spec.id)
+    end
     for _,id in ipairs({"calc-fixes","gear-advisor"}) do
         local entry=assert(manager.byId[id])
         assert(entry.compatible and not entry.failed)
@@ -106,7 +110,7 @@ end
 local frames, failed=0, false
 function launch:OnFrame()
     if failed then return end
-    if signed and frames<3 then
+    if guarded and frames<3 then
         if not pcall(originalFrame,self) or self.promptMsg then
             failed=true
             signal("failed")
@@ -118,7 +122,7 @@ function launch:OnFrame()
     if session and frames<3 and not self.promptMsg and self.main and self.main.controls.words then
         frames=frames+1
         if frames==3 then
-            if signed and not pcall(healthy,self.main) then
+            if guarded and not pcall(healthy,self.main) then
                 failed=true
                 signal("failed")
             else
@@ -128,7 +132,7 @@ function launch:OnFrame()
     end
 end
 end
-if signed then
+if guarded then
     local ok=pcall(boot)
     if not ok then signal("failed") end
 else

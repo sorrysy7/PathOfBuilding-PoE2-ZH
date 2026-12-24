@@ -42,8 +42,8 @@ function M.warning(tab)
             "Replace level, trees, items and skills.^7\nKeep configurations, quest rewards and notes. Check the character first.")
     end
     if M.selected(tab) then
-        return colorCodes.WARNING .. L("仅保留当前配置组的任务奖励。^7\n导入将覆盖当前流派的其他内容，建议先另存副本。",
-            "Only the current configuration's quest rewards will be kept.^7\nOther build data will be replaced. Save a copy first.")
+        return colorCodes.WARNING .. L("将当前天赋树的任务奖励带入导入后的活动天赋树。^7\n导入将覆盖当前流派的其他内容，建议先另存副本。",
+            "Copy quest rewards from the current tree to the incoming active tree.^7\nOther build data will be replaced. Save a copy first.")
     end
     return colorCodes.WARNING .. L("导入将覆盖当前流派的全部内容，包括任务奖励。",
         "Warning:^7 Importing to the current build will erase ALL existing data for this build.")
@@ -83,8 +83,8 @@ function M.attach(tab, readCode, apply)
         if mode.selIndex == 3 then
             return L("对比流派始终使用自身的任务奖励。", "Comparisons always use their own rewards.")
         end
-        return L("将当前配置组的剧情奖励（含精魂、属性和可选奖励）带入导入后的活动配置组。\n覆盖当前流派时记住勾选状态。导入为新流派时需单独勾选。\n其他配置、天赋和装备仍按导入内容处理。",
-            "Copy only the active configuration's quest rewards to the incoming active configuration.\nRemember this setting for replacements. New builds require explicit opt-in.\nOther settings, passives and gear follow the imported build.")
+        return L("将当前天赋树的任务奖励（含精魂、属性和可选奖励）带入导入后的活动天赋树。\n覆盖当前流派时记住勾选状态。导入为新流派时需单独勾选。\n其他配置、天赋和装备仍按导入内容处理。",
+            "Copy only the active tree's quest reward nodes and choices to the incoming active tree.\nRemember this setting for replacements. New builds require explicit opt-in.\nOther settings, passives and gear follow the imported build.")
     end
     local keep = new("CheckBoxControl"):CheckBoxControl(
         {"LEFT", c.importCodeGo, "RIGHT"}, {14, 0, 18}, label(),
@@ -127,17 +127,117 @@ function M.attach(tab, readCode, apply)
     help(c,"poe2ExportDesc","game","导出到游戏","In-game planner")
 end
 
-local function snapshot(cfg)
+-- Keep only IDs and choices across a build shutdown.
+-- All stats, including Spirit, must come from the current engine's nodes.
+function M.snapshot(spec)
     local result = {}
-    for _, q in ipairs(data.questRewards) do
-        if q.useConfig ~= false and (q.Stat or q.Options) then
-            local key = "quest" .. q.Description .. q.Area .. q.Info
-            local value = cfg.input[key]
-            if value == nil then value = cfg:GetDefaultState(key) end
-            result[key] = value
+    for id,node in pairs(spec.allocNodes) do
+        if node.isQuestReward then
+            local override=spec.hashOverrides[id]
+            result[id]={effect=override and override.variantEffectId}
         end
     end
     return result
+end
+
+-- 0.26 saved *differences* from enabled defaults for fixed rewards and
+-- "None" for choices. Migrate only if a real legacy field identifies the
+-- old format. No reliable equivalent exists for Seven Pillars in 0.28.
+local legacy={
+    ["questAct 1ClearfellBeira"]={34570},
+    ["questAct 1FreythornKing In The Mists"]={46213},
+    ["questAct 1Ogham ManorCandlemass"]={17386},
+    ["questAct 2Spires of DesharSisters of Garukhan Shrine"]={49308},
+    ["questAct 3Azak BogIgnagduk"]={14354},
+    ["questAct 3Jiquani's MachinariumBlackjaw"]={49123},
+    ["questAct 4Eye of HinekoraSilent Hall"]={9654},
+    ["questInterlude 2Khari CrossingMolten Shrine"]={48343},
+    ["questInterlude 3Kriar VillageLythara"]={55625},
+    ["questAct 2Valley of the TitansMedallion"]={22820,{
+        ["30% increased Charm Charges Gained"]=59392,["30% increased Charm Effect Duration"]=53229}},
+    ["questAct 3Venom CryptsVenom Draught"]={52660,{
+        ["25% increased Stun Threshold"]=51539,["30% increased Elemental Ailment Threshold"]=1322,
+        ["25% increased Mana Regeneration Rate"]=23584}},
+    ["questAct 4Eye of HinekoraTribal Medicine"]={61963,{
+        ["30% increased Global Armour, Evasion and Energy Shield"]=53541,
+        ["+15% of Armour also applies to Elemental Damage"]=28333}},
+    ["questAct 4Halls Of The DeadTawhoa's Test"]={30762,{
+        ["+5 to Dexterity"]=27836,["+5% to Lightning Resistance"]=24890}},
+    ["questAct 4Halls Of The DeadTasalio's Test"]={61559,{
+        ["+5 to Intelligence"]=29191,["+5% to Cold Resistance"]=37405}},
+    ["questAct 4Halls Of The DeadNgamahu's Test"]={7855,{
+        ["+5 to Strength"]=28411,["+5% to Fire Resistance"]=47471}},
+    ["questAct 4Abandoned PrisonGoddess of Justice"]={64768,{
+        ["30% increased Life Recovery from Flasks"]=37114,["30% increased Mana Recovery from Flasks"]=57480}},
+}
+
+local function legacyRewards(input)
+    local old=false
+    for key in pairs(legacy) do
+        if input[key]~=nil then old=true break end
+    end
+    if not old then return end
+    local converted={}
+    for key,row in pairs(legacy) do
+        local value=input[key]
+        local id,options=row[1],row[2]
+        if not options and (value==nil or value==true) then
+            converted[id]={}
+        elseif options and type(value)=="string" then
+            local effect=options[value:match("^[^\r\n]+")]
+            if effect then converted[id]={effect=effect} end
+        end
+    end
+    return converted
+end
+
+local function legacyByTree(build)
+    local cfg=build.configTab
+    local byConfig,byTree,used={},{},{}
+    for id,set in pairs(cfg.configSets) do byConfig[id]=legacyRewards(set.input) end
+    if not next(byConfig) then return byTree end
+
+    -- A native selection anywhere identifies a modern build. Even an empty
+    -- tree in that build may have been deliberately cleared.
+    local native=false
+    for _,spec in ipairs(build.treeTab.specList) do
+        if next(M.snapshot(spec)) then native=true break end
+    end
+    if not native then
+        for _,spec in ipairs(build.treeTab.specList) do
+            local id=cfg.activeConfigSetId
+            -- In 0.26 one configuration applied to all trees unless the
+            -- user selected a different loadout. Respect linked sets.
+            if spec~=build.spec then
+                local title=spec.title or "Default"
+                local link=(build.configListSpecialLinks or {})[title:match("{(%w+)}")]
+                for _,key in ipairs(cfg.configSetOrderList) do
+                    if (cfg.configSets[key].title or "Default")==title then id=key break end
+                end
+                if link then id=link.setId end
+            end
+            local valid=byConfig[id]
+            if valid then
+                for _,row in pairs(legacy) do
+                    local node=spec.nodes[row[1]]
+                    if not node or not node.isQuestReward then valid=nil break end
+                end
+                if valid then byTree[spec],used[id]=valid,true end
+            end
+        end
+    end
+    -- Consume every set at once. Otherwise switching configurations after
+    -- clearing the last reward can silently grant it again on reload.
+    for id in pairs(byConfig) do
+        local input=cfg.configSets[id].input
+        for key in pairs(legacy) do
+            -- Keep unmapped values inert. ConfigTab drops unknown false booleans.
+            if not used[id] and input[key]~=nil then input["zhLegacy:"..key]=tostring(input[key]) end
+            input[key]=nil
+        end
+    end
+    cfg:ResetUndo()
+    return byTree
 end
 
 function M.load(tab, fileName, name)
@@ -154,7 +254,7 @@ function M.load(tab, fileName, name)
         end
         xml = merged
     end
-    local rewards = M.selected(tab) and snapshot(build.configTab) or nil
+    local rewards = M.selected(tab) and M.snapshot(build.spec) or nil
     local link = tab.importCodeSite and tab.controls.importCodeIn.buf or nil
     -- The engine reuses the BUILD singleton. Keep an in-memory rollback
     -- point in case a section loader fails after the XML preflight.
@@ -192,11 +292,28 @@ function M.openNew(tab)
     end
 end
 
-function M.restore(cfg, rewards)
-    for key, value in pairs(rewards) do cfg.input[key] = value end
-    cfg:UpdateControls()
-    cfg:BuildModList()
-    cfg:ResetUndo()
+local function applyRewards(spec, rewards, fromCharacter)
+    -- These are detached, free nodes. Do not change connected passives.
+    for id,node in pairs(spec.nodes) do
+        if node.isQuestReward then
+            if node.alloc or spec.hashOverrides[id] then spec:DeallocSingleNode(node) end
+            local saved=rewards[id]
+            if saved and (not saved.effect or spec:SwitchVariantNode(id,saved.effect)) then
+                node.alloc,node.allocMode=true,0
+                spec.allocNodes[id]=node
+            end
+        end
+    end
+    spec:BuildAllDependsAndPaths()
+    if not fromCharacter then spec:ResetUndo() end
+    spec.build.buildFlag=true
+end
+
+function M.restore(build, rewards, fromCharacter)
+    local byTree=fromCharacter and {} or legacyByTree(build)
+    -- The import checkbox always affects only the active destination tree.
+    if rewards then byTree[build.spec]=rewards end
+    for spec,values in pairs(byTree) do applyRewards(spec,values,fromCharacter) end
 end
 
 return M

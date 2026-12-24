@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - hotfix/0.26.0-zh.3.json
+      - hotfix/0.28.0-zh.1.json
       - tools/zh_words.py
       - tools/test_zh_words.py
       - overlay/ZhCN/Glyphs.lua
@@ -12,7 +12,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - hotfix/0.26.0-zh.3.json
+      - hotfix/0.28.0-zh.1.json
       - tools/zh_words.py
       - tools/test_zh_words.py
       - overlay/ZhCN/Glyphs.lua
@@ -38,7 +38,7 @@ jobs:
           : "${RUNNER_TEMP:?}" "${GITHUB_EVENT_NAME:?}"
           python3 -B tools/test_zh_words.py
           previous=()
-          source=hotfix/0.26.0-zh.3.json
+          source=hotfix/0.28.0-zh.1.json
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git cat-file -e "HEAD^:$source"; then
             git show "HEAD^:$source" > "$RUNNER_TEMP/base.json"
             python3 -B tools/zh_words.py --source "$RUNNER_TEMP/base.json" --output "$RUNNER_TEMP/base.txt"
@@ -66,11 +66,11 @@ jobs:
         run: |
           set -eo pipefail
           : "${RUNNER_TEMP:?}" "${GITHUB_SHA:?}"
-          file=0.26.0-zh.3.txt
+          file=0.28.0-zh.1.txt
           ref=refs/heads/zh-updates
           # A rerun may have been queued after a newer change to the input.
           git fetch --depth=1 --no-tags origin refs/heads/main
-          git diff --exit-code HEAD FETCH_HEAD -- hotfix/0.26.0-zh.3.json tools/zh_words.py \
+          git diff --exit-code HEAD FETCH_HEAD -- hotfix/0.28.0-zh.1.json tools/zh_words.py \
             tools/test_zh_words.py overlay/ZhCN/Glyphs.lua .github/workflows/zh-words.yml
 
           # An independent index keeps all application code out of the data branch.

@@ -13,7 +13,7 @@ class FeedTests(unittest.TestCase):
     def test_protocol(self):
         data = make({"Options": "偏好设置", "Gain +2.5%": "获得 +2.5%"})
         body = "Gain +2.5%\t获得 +2.5%\nOptions\t偏好设置\n".encode()
-        self.assertEqual(data, b"POB2-ZH/1\t0.26.0-zh.3\t1\t" +
+        self.assertEqual(data, b"POB2-ZH/1\t0.28.0-zh.1\t1\t" +
                          hashlib.sha256(body).hexdigest().encode() + b"\n" + body)
         self.assertEqual(make({}).split(b"\n", 1)[1], b"")
 
@@ -58,7 +58,7 @@ class FeedTests(unittest.TestCase):
         check_revision(make({}, 3), two)
         for candidate, previous in (
             (one, two), (make({}, 2), two), (two, one[:-1]),
-            (two, one.replace(b"zh.3", b"zh.4")), (two, b""),
+            (two, one.replace(b"-zh.", b"-other.")), (two, b""),
         ):
             with self.subTest(previous=previous), self.assertRaises(ValueError):
                 check_revision(candidate, previous)

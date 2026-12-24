@@ -12,7 +12,9 @@ return function(load, output)
     assert(tree and tree.enabled and ZhCN.active and spec.treeVersion == "1_0")
     local vp = { x=0, y=0, width=1440, height=960 }
     local function draw(node, events)
-        view:Focus(node.x, node.y, vp, build)
+        local query = view.searchStr
+        view:Focus(node, vp, build)
+        view.searchStr = query -- 0.28 Focus also sets the search box to the node ID
         view:Draw(build, vp, events or {})
     end
     local function has(text)

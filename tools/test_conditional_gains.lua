@@ -2,7 +2,28 @@
 -- and the same calculator that drives passive previews and the item browser.
 return function(load, switch)
 local state=assert(main.zhGains)
-assert(state.enabled and state.count==96 and state.charges==3)
+assert(state.enabled and state.count==93 and state.charges==3)
+-- These three lines are fully parsed by the 0.28 engine. Keep its
+-- conditions, without adding a second entry or separate toggle.
+for _,line in ipairs({
+    "Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life",
+    "+15 maximum Rage if you've used a Skill that Requires Glory in the past 20 seconds",
+    "+1% to Maximum Elemental Resistances while you have a Totem",
+}) do
+    local mods,extra=modLib.parseMod(line)
+    assert(mods and mods[1] and not extra and not state.lines[line],line)
+end
+assert(not state.controls.conditionZhGlory20 and not state.controls.conditionZhLowHit8)
+-- A stale exact-text rule must not inflate the number of supported passives.
+local found={}
+local function collect(node)
+    for _,line in ipairs(node.sd or node.stats or {}) do found[line]=true end
+end
+for _,node in pairs(build.spec.tree.nodes) do
+    collect(node)
+    for _,option in pairs(node.options or {}) do collect(option) end
+end
+for line in pairs(state.lines) do assert(found[line],line) end
 local key=state.option
 local function frame()
     runCallback("OnFrame")

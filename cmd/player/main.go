@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/enginepack"
 	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/profiles"
 	"github.com/sorrysy7/PathOfBuilding-PoE2-ZH/internal/slots"
 )
@@ -27,6 +28,8 @@ type state struct {
 	Owner                  string
 	Active, Previous, Next selection
 	Backup                 string
+	Engines                map[string]bool `json:",omitempty"`
+	EngineTrial            *selection      `json:",omitempty"`
 }
 type player struct {
 	root, source, bin, legacy string
@@ -41,7 +44,12 @@ func (p *player) load() error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, &p.state)
+	var loaded state
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return err
+	}
+	p.state = loaded
+	return nil
 }
 func replace(dir, name string, data []byte) error {
 	f, err := os.CreateTemp(dir, ".tmp-")
@@ -103,6 +111,9 @@ func (p *player) installed() (slots.Layout, string, error) {
 	return l, id, nil
 }
 func (p *player) choose(l slots.Layout, id string) selection {
+	if p.state.EngineTrial != nil && p.state.Owner == id {
+		return *p.state.EngineTrial
+	}
 	if p.state.Next.Slot != "" {
 		return p.state.Next
 	}
@@ -144,7 +155,7 @@ func (p *player) promote(s selection, owner string) error {
 }
 func (p *player) action(verb string) (string, error) {
 	next := p.state
-	if next.Next.Slot != "" {
+	if next.Next.Slot != "" || next.EngineTrial != nil {
 		return "", errors.New("已安排切换")
 	}
 	var msg string
@@ -201,7 +212,7 @@ func (p *player) handle(dir string) {
 		fmt.Fprintln(os.Stderr, e)
 	}
 }
-func (p *player) start(sel selection, layout slots.Layout, profile, owner string, fallback bool, a *addons, payload []byte, accept func() error) (bool, error) {
+func (p *player) start(sel selection, layout, installed slots.Layout, profile, owner string, fallback bool, a *addons, payload []byte, accept func() error) (bool, error) {
 	run := slots.Dir(p.root, sel.Slot)
 	dir, err := os.MkdirTemp(p.root, ".session-")
 	if err != nil {
@@ -256,6 +267,17 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 	cmd.Env = append(cmd.Env, "POB2_RUNTIME="+run, "POB2_PROFILE="+filepath.ToSlash(profile),
 		"POB2_PLUGIN="+layout.DisplayVersion(), "POB2_WORD_CHANNEL="+layout.Channel, "POB2_PREVIOUS="+other, "POB2_BACKUP="+p.state.Backup,
 		"POB2_SESSION="+filepath.ToSlash(dir), fmt.Sprintf("POB2_FALLBACK=%t", fallback))
+	engine := &engineSession{feed: p.engineFeed(), dir: dir, from: layout.Engine, status: "idle"}
+	defer engine.close()
+	engine.report()
+	managed := sel.Slot != owner && p.managed(sel)
+	if managed {
+		cmd.Env = append(cmd.Env, "POB2_MANAGED_ENGINE=1")
+	}
+	cmd.Env = append(cmd.Env, "POB2_ENGINE_UPDATES=1")
+	if p.reportCore(dir, installed) == nil {
+		cmd.Env = append(cmd.Env, "POB2_CORE_PROBE=1")
+	}
 	if err = cmd.Start(); err != nil {
 		return false, err
 	}
@@ -273,7 +295,10 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 			exited = true
 		case <-timer.C:
 		}
-		if !ready && digest != "" {
+		if !ready && exited && err != nil {
+			return false, err
+		}
+		if !ready && (digest != "" || managed) {
 			if _, e := os.Stat(filepath.Join(dir, "failed")); e == nil {
 				if !exited {
 					_ = cmd.Process.Kill()
@@ -298,7 +323,7 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 				}
 			}
 		}
-		if !ready && digest != "" && !exited {
+		if !ready && (digest != "" || managed) && !exited {
 			if time.Now().After(deadline) {
 				// The candidate never reached an editable application.
 				_ = cmd.Process.Kill()
@@ -307,8 +332,12 @@ func (p *player) start(sel selection, layout slots.Layout, profile, owner string
 			}
 		}
 		if ready && commitErr == nil {
-			updates.poll(ctx)
-			p.handle(dir)
+			if engine.pending == nil && p.state.EngineTrial == nil {
+				updates.poll(ctx)
+				p.handle(dir)
+			}
+			engine.poll(ctx, p, updates)
+			p.pollCore(dir, installed)
 		}
 		if exited {
 			if commitErr != nil {
@@ -371,6 +400,10 @@ func (p *player) acquireLock(prompt func(string) (bool, error)) (*os.File, error
 }
 
 func (p *player) run() error {
+	return p.runWithFeed(p.engineFeed())
+}
+
+func (p *player) runWithFeed(feed enginepack.Feed) error {
 	if e := os.MkdirAll(p.root, 0700); e != nil {
 		return fmt.Errorf("无法创建存档目录，请检查读写权限。%w", e)
 	}
@@ -387,7 +420,19 @@ func (p *player) run() error {
 	if firstErr == nil {
 		candidates = append(candidates, p.choose(installed, owner))
 	}
+	if p.state.EngineTrial != nil {
+		// Consume an engine trial before executing it. If the launcher itself
+		// dies there is no retry loop on the next launch.
+		next := p.state
+		next.EngineTrial = nil
+		if err := p.save(next); err != nil {
+			return err
+		}
+	}
 	candidates = append(candidates, p.state.Active, p.state.Previous)
+	if owner != "" {
+		candidates = append(candidates, selection{owner, installed.Engine + "-" + installed.Plugin + "-" + owner[:12]})
+	}
 	seen := map[selection]bool{}
 	for _, candidate := range candidates {
 		if candidate.Slot == "" || seen[candidate] {
@@ -397,13 +442,25 @@ func (p *player) run() error {
 		l, dir, err := p.prepare(candidate, installed, owner)
 		if err == nil {
 			var ready bool
-			if candidate.Slot == owner && firstErr == nil {
-				a := pluginsFor(p.root, l)
+			managed := candidate.Slot != owner && p.managed(candidate)
+			selectedContract := contract
+			if managed {
+				b, _, e := feed.Read(feed.Receipt(candidate.Slot))
+				if e != nil || b.Layout != candidate.Slot {
+					if firstErr == nil {
+						firstErr = errors.New("引擎签名不匹配，已保留原版本")
+					}
+					continue
+				}
+				selectedContract = slots.Digest(b.Compatibility)
+			}
+			if candidate.Slot == owner || managed {
+				a := pluginsForContract(p.root, l, selectedContract)
 				ready, err = a.boot(func(payload []byte, accept func() error) (bool, error) {
-					return p.start(candidate, l, dir, owner, false, a, payload, accept)
+					return p.start(candidate, l, installed, dir, owner, firstErr != nil, a, payload, accept)
 				})
 			} else {
-				ready, err = p.start(candidate, l, dir, owner, firstErr != nil, nil, nil, nil)
+				ready, err = p.start(candidate, l, installed, dir, owner, firstErr != nil, nil, nil, nil)
 			}
 			if ready {
 				return err

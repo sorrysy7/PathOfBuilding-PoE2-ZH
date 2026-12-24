@@ -11,6 +11,7 @@ return function(load,output,switch)
 <Build targetVersion="0_1" level="60" className="Sorceress" characterLevelAutoMode="false" mainSocketGroup="1"/>
 <Notes>original</Notes></PathOfBuilding2>]]
     load(incoming)
+    build.spec:AllocNode(build.spec.nodes[55625])
     local xml=assert(build:SaveDB("code"))
     local code=common.base64.encode(xml):gsub("%+","-"):gsub("/","_")
     local manager=main.pluginManager
@@ -104,8 +105,12 @@ return function(load,output,switch)
     assert(confirm and build.characterLevel==60)
     confirm()
     assert(build.characterLevel==82 and build.notesTab.controls.edit.buf=="foreign notes")
+    assert(build.spec.allocNodes[55625] and build.calcsTab.mainOutput.Spirit==40)
     confirm=nil
     c=saved()
+    build.spec:AllocNode(build.spec.nodes[46213])
+    build.spec:AllocNode(build.spec.nodes[61559])
+    assert(build.spec:SwitchVariantNode(61559,37405))
     local cfg=build.configTab
     cfg.input.resistancePenalty=-10
     local extra=cfg:NewConfigSet(4,"Manual")
@@ -138,6 +143,8 @@ return function(load,output,switch)
     assert(build.calcsTab.mainOutput.TotalDPS>0)
     load(assert(build:SaveDB("code")))
     assert(build.configTab.activeConfigSetId==4 and build.notesTab.controls.edit.buf=="local notes")
+    assert(build.spec.allocNodes[46213] and not build.spec.allocNodes[55625] and build.calcsTab.mainOutput.Spirit==30)
+    assert(build.spec.hashOverrides[61559].variantEffectId==37405)
     c=saved()
     c.importCodeIn:SetText(common.base64.encode(current),true)
     click(c.syncOnly)

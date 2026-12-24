@@ -31,12 +31,12 @@ local function helmetConditions(env)
 end
 
 function Fix:verified()
-    if self.manager.engine~="0.26.0" then return false end
+    if self.manager.engine~="0.28.0" then return false end
     local f=io.open("Modules/CalcActiveSkill.lua","rb")
     if not f then return false end
     local bytes=f:read("*a")
     f:close()
-    return require("sha2").sha256(bytes)=="21d5f22aaa159ed9e24ef8018741516c14499cc83ee53177184053ad49b7361b"
+    return require("sha2").sha256(bytes)=="eb3f69cb876a101ff96f92cb92e11b3e616b98174fd69cac6992785c7d617217"
 end
 
 function Fix:init(app,manager)
@@ -60,16 +60,21 @@ function Fix:init(app,manager)
     end
     self.gains=app.zhGains
     if self.count==0 and not self.gains then return end
-    local apply=manager:guard(self.id,Rules.apply)
-    self.hook=function(effect,supports,env,actor,group,summon,...)
-        local skill=create(effect,supports,env,actor,group,summon,...)
-        if not summon and effect and effect.grantedEffect and self.targets[effect.grantedEffect.id] then
-            apply(self.targets,effect,env)
+    self.calcs=calcs
+    -- In 0.28 all 28 audited strikes carry native melee flags. Do not
+    -- wrap the constructor merely because conditional passives are active.
+    if self.count>0 then
+        local apply=manager:guard(self.id,Rules.apply)
+        self.hook=function(effect,supports,env,actor,group,summon,...)
+            local skill=create(effect,supports,env,actor,group,summon,...)
+            if not summon and effect and effect.grantedEffect and self.targets[effect.grantedEffect.id] then
+                apply(self.targets,effect,env)
+            end
+            return skill
         end
-        return skill
+        self.original=create
+        calcs.createActiveSkill=self.hook
     end
-    self.calcs,self.original=calcs,create
-    calcs.createActiveSkill=self.hook
     if self.gains then
         self.gains.enabled=true
         local perform=calcs.perform
@@ -87,10 +92,10 @@ end
 function Fix:shutdown()
     if self.gains then self.gains.enabled=false end
     if self.calcs and self.calcs.perform==self.performHook then self.calcs.perform=self.perform end
-    if self.calcs and self.calcs.createActiveSkill==self.hook then
+    if self.hook and self.calcs.createActiveSkill==self.hook then
         self.calcs.createActiveSkill=self.original
-        refresh(self.app)
     end
+    if self.calcs then refresh(self.app) end
 end
 
 local variants={
@@ -117,8 +122,10 @@ function Fix:open(page)
     local status
     if self.unknown then
         status=L("原版计算代码已变化，暂停修复。","Unverified engine. No fixes applied.")
+    elseif self.count==0 and manual then
+        status=L("原版已支持剔骨。请在配置中停用旧的手动补偿。","Eviscerate is supported. Disable old custom compensation.")
     elseif self.count==0 then
-        status=L("未发现需要补齐的近战判定。","No missing melee flags detected.")
+        status=L("近战判定使用原版计算。","Using the engine's native melee flags.")
     elseif manual then
         status=L("检测到手动补偿，已跳过剔骨。请在配置中停用临时词缀。","Manual override detected. Disable the temporary Eviscerate modifiers.")
     elseif gem and part and self.targets[gem.id] and self.targets[gem.id][part.index] then
@@ -140,9 +147,23 @@ function Fix:open(page)
     local per=7
     local pages=math.max(1,math.ceil(#self.rows/per))
     page=type(page)=="number" and page or 1
-    c.scope=label(22,94,16,"^xD7C599"..L("技能","Skill"))
-    c.weapon=label(225,94,16,"^xD7C599"..L("武器类型","Weapon type"))
-    c.parts=label(435,94,16,"^xD7C599"..L("补齐段号 / 总段数","Parts / total"))
+    local actionsY=self.count==0 and 160 or 320
+    if self.count>0 then
+        c.scope=label(22,94,16,"^xD7C599"..L("技能","Skill"))
+        c.weapon=label(225,94,16,"^xD7C599"..L("武器类型","Weapon type"))
+        c.parts=label(435,94,16,"^xD7C599"..L("补齐段号 / 总段数","Parts / total"))
+    elseif self.gains then
+        c.scope=label(22,94,16,"^xD7C599"..L("在「配置」中启用当前天赋的战斗条件。","Set combat conditions for your allocated passives in Configuration."))
+        local tab=build and build.configTab
+        local config=tab and tab.configSets[tab.activeConfigSetId]
+        local input=config and config.input
+        if input and input.conditionZhLowHit8 and not (input.conditionLowLife and input.conditionBeenHitRecently) then
+            -- The old eight-second event is not equivalent to two global conditions.
+            c.example=label(22,121,15,"^xFFAE70"..L("旧版低血受击选项已停用。请按实际情况设置「低血」和「近期被击中」。","Old low-life hit option retired. Review Low Life and Hit Recently."))
+        else
+            c.example=label(22,121,15,"^8"..L("例如，分配对应天赋后，可选择技能是否消耗了狂怒球。","For example, specify whether the skill consumed a Frenzy Charge."))
+        end
+    end
     for i=1,per do
         local g=self.rows[(page-1)*per+i]
         if g then
@@ -169,11 +190,13 @@ function Fix:open(page)
     end
     local function close() app:ClosePopup() end
     local function go(n) close() self:open(n) end
-    c.prev=button(22,320,82,L("上一页","Prev"),function() go(page-1) end)
-    c.prev.enabled=page>1
-    c.next=button(176,320,82,L("下一页","Next"),function() go(page+1) end)
-    c.next.enabled=page<pages
-    c.page=label(122,324,16,page.." / "..pages)
+    if pages>1 then
+        c.prev=button(22,actionsY,82,L("上一页","Prev"),function() go(page-1) end)
+        c.prev.enabled=page>1
+        c.next=button(176,actionsY,82,L("下一页","Next"),function() go(page+1) end)
+        c.next.enabled=page<pages
+        c.page=label(122,324,16,page.." / "..pages)
+    end
     local env=build and build.calcsTab.mainEnv
     if self.gains and env then
         local function search(text)
@@ -183,18 +206,18 @@ function Fix:open(page)
             controls.scrollBar.offset=0
             controls.search:SetText(text,true)
         end
-        c.conditions=button(272,320,100,L("条件天赋","Passives"),function()
+        c.conditions=button(272,actionsY,100,L("条件天赋","Passives"),function()
             search(L("条件天赋","Passive conditions"))
         end)
         c.conditions.tooltipText=L("按当前生效天赋筛选。可点显示所有配置预览其他条件。",
             "Filter settings for your passives. Show all configurations to preview other conditions.")
         if self.gains.charges>0 and env.conditionsUsed and env.conditionsUsed.ZhSkillConsumedFrenzy then
-            c.frenzy=button(380,320,100,L("狂怒球配置","Frenzy"),function()
+            c.frenzy=button(380,actionsY,100,L("狂怒球配置","Frenzy"),function()
                 search(L("狂怒球","Frenzy Charge"))
             end)
         end
     end
-    c.close=button(494,320,92,L("关闭","Close"),close)
-    self.manager:popup(self.id,608,368,L("计算修复","Calculation fixes"),c,nil,nil,"close")
+    c.close=button(494,actionsY,92,L("关闭","Close"),close)
+    self.manager:popup(self.id,608,actionsY+48,L("计算修复","Calculation fixes"),c,nil,nil,"close")
 end
 return Fix

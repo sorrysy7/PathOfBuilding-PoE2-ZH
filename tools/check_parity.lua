@@ -58,6 +58,9 @@ if getenv("POB2_TEST_PLUGINS")=="1" then
     session = profile.."/plugin-test"
     assert(session == getenv("POB2_SESSION") and mode=="localized")
     POB2_TEST_MARKERS = {}
+elseif getenv("POB2_MANAGED_ENGINE")=="1" then
+    session = profile.."/engine-test"
+    assert(session == getenv("POB2_SESSION") and mode=="localized")
 end
 function os.getenv(name)
     if name=="POB2_SESSION" then return session end
@@ -91,6 +94,9 @@ run(wrappers .. "/HeadlessWrapper.lua")
 if session then
     for _=1,4 do runCallback("OnFrame") end
     assert(not read(session.."/failed") and read(session.."/ready")=="ready", "Plugin snapshot health check failed")
+    if not POB2_TEST_MARKERS then output("PASS", "managed engine") end
+end
+if POB2_TEST_MARKERS then
     for _,key in ipairs({"Adapter/Main","Adapter/Catalog","Adapter/CalcFixes/Main","Adapter/GearAdvisor/Main"}) do
         assert(POB2_TEST_MARKERS[key], "Missing snapshot module " .. key)
     end
@@ -262,7 +268,21 @@ if mode == "localized" and tools then
         run(tools.."/test_craft_augments.lua")(load,output)
         run(tools.."/test_craft_anoint.lua")(load,output,switch)
         run(tools.."/test_craft_panel.lua")(load,output,switch)
+        if getenv("POB2_TEST_REGALIA")=="1" then
+            load(sample)
+            run(tools.."/test_corrupt_sockets.lua")(load,output,switch)
+            run(tools.."/test_regalia_variants.lua")(load,output,switch)
+            run(tools.."/test_regalia.lua")(load,output,switch)
+            load(xml)
+        end
         check("anointing and socketed augments")
+    end
+    if main.pluginManager.byId["squire-dps"] then
+        load(sample)
+        run(tools.."/test_squire_gear.lua")(load,output)
+        run(tools.."/test_squire.lua")(load,output,switch)
+        run(tools.."/test_squire_owner.lua")(load,output)
+        check("Squire equipment, owner and rotation")
     end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end

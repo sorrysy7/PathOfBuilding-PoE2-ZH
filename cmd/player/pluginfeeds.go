@@ -77,6 +77,11 @@ func readPluginFeed(ctx context.Context, rt http.RoundTripper, name, feed string
 		return nil, "invalid"
 	}
 	if feed == giteePluginFeed {
+		// Gitee also returns HTTP 200 and an empty directory listing when a
+		// new engine/host pair has no published plugin snapshot yet.
+		if bytes.Equal(bytes.TrimSpace(b), []byte("[]")) {
+			return nil, "missing"
+		}
 		var file struct {
 			Type, Encoding, Name, Path string
 			Size                       int

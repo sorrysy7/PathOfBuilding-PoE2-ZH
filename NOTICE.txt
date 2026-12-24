@@ -1,4 +1,4 @@
-PoB2-ZH • 简体中文社区版 1.7.1 · PoB2 0.26.0
+PoB2-ZH • 简体中文社区版 1.8.0 · PoB2 0.28.0
 https://github.com/sorrysy7/PathOfBuilding-PoE2-ZH
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -11,13 +11,13 @@ https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy
 https://www.pathofexile.com/developer/docs
 
 感谢原作者 David Gowor (Openarl)、Path of Building Community 及全体贡献者。
-Path of Building Community for PoE2 v0.26.0, Copyright (c) 2016 David Gowor.
-https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5
+Path of Building Community for PoE2 v0.28.0, Copyright (c) 2016 David Gowor.
+https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.28.0
 See licenses/PathOfBuilding-PoE2.md for original notices. The local Lua adapters in
 plugins/ and overlay/ZhCN/ provide rendering, controls, search, update and sign-in changes.
 The plugin manager, gear advisor and optional calculation fixes are local extensions.
-The calculation plugin restores missing melee flags on selected skill parts and
-adds conditional passive modifiers and missing helmet defence checks at runtime.
+The calculation plugin adds missing conditions at runtime and defers to the
+upstream engine for supported skill parts, modifiers and instilling recipes.
 Signed Lua feature updates can be installed independently of the original engine.
 The original calculator files and Windows executable are unmodified.
 

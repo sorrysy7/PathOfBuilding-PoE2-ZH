@@ -20,7 +20,7 @@ import (
 
 // ClientVersion is the installer and UI release. The plugin host and its
 // signed update channel are pinned independently in compatibility.json.
-const ClientVersion = "1.7.1"
+const ClientVersion = "1.8.0"
 
 const ABI = "pob2-sg-1"
 const LayoutFile = "layout.json"

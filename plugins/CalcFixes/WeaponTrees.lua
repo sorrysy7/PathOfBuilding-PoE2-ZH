@@ -1,4 +1,4 @@
--- The 0.26.0 tree already stores weapon-set ownership on each node, including
+-- The 0.28.0 tree already stores weapon-set ownership on each node, including
 -- undo/redo and XML. Keep that single source of truth. Never clone or swap the
 -- player's allocation map just to calculate a different set.
 local W = {}
@@ -20,6 +20,7 @@ function W.blocked(spec, node, click, trace)
     if click == "RIGHT" and (IsKeyDown("SHIFT") or node.alloc and (node.type == "Socket" or node.containJewelSocket)) then
         return false
     end
+    if node.isQuestReward then return false end
     local mode = spec.allocMode or 0
     if not node.alloc and modLib.zhTree.mastery(spec,node) then
         return mode==0 or not spec.allocNodes[50042]
@@ -43,6 +44,7 @@ function W.path(spec, node, trace)
 end
 
 function W.hint(tooltip, build, node, route)
+    if node.isQuestReward then return true end
     local mode = build.spec.allocMode or 0
     local active = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet
     local owner = node.allocMode or 0
@@ -137,7 +139,7 @@ function W.install()
     local original = assert(calcs.buildModListForNodeList)
     local function hook(env, nodes, finish, first)
         if modLib.zhWeaponTrees == W and first and nodes == env.allocNodes and env.spec
-                and env.spec.treeVersion == "1_0" and env.spec.treeVersion=="1_0" and env.weaponSet and nodes ~= env.spec.allocNodes then
+                and env.spec.treeVersion == "1_0" and env.weaponSet and nodes ~= env.spec.allocNodes then
             -- Accelerated passes reuse the node table but reset the DB.
             if env.zhWTNodes ~= nodes then filter(env, nodes) end
             if env.zhWTNotables > 0 then

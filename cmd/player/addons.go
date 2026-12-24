@@ -41,6 +41,9 @@ type addons struct {
 }
 
 func pluginsFor(root string, l slots.Layout) *addons {
+	return pluginsForContract(root, l, contract)
+}
+func pluginsForContract(root string, l slots.Layout, contract string) *addons {
 	a := &addons{target: pluginpack.Target{Engine: l.Engine, Host: l.Plugin, ABI: l.ABI, Contract: contract},
 		root: filepath.Join(root, "PluginUpdates", contract), key: pluginpack.PublicKey(), status: "idle"}
 	a.fetch = a.downloadPlugins

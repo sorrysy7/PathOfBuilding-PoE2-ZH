@@ -80,7 +80,7 @@ def stage(resources, tmp, windows=False):
     if windows:
         require((resources/"PoB2-ZH.exe").is_file() and layout["Files"].get("lua51.dll") ==
                 "b11ad41b03d7aabe379fc38c1a490cfc53d7ab7d4d99c5bfadbbb27c09883e29",
-                "Windows 启动器或原版 0.26.0 LuaJIT 不符")
+                "Windows 启动器或原版 0.28.0 LuaJIT 不符")
     else:
         info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
         require(info["CFBundleShortVersionString"] == release == info["CFBundleVersion"], "应用与运行清单的发行版本不一致")
@@ -148,6 +148,8 @@ def plugin_snapshot(runtime, profile, package=None):
     return dict(POB2_SESSION=session.as_posix(), POB2_MODULE_HASH=hashlib.sha256(data).hexdigest(),
                 POB2_ADDONS="1", POB2_TEST_PLUGINS="1",
                 POB2_TEST_IMPORT="1" if "Adapter/CalcFixes/ImportRewards" in files else "0",
+                POB2_TEST_SQUIRE="1" if "Adapter/CalcFixes/SquireMain" in files else "0",
+                POB2_TEST_REGALIA="1" if "Adapter/CalcFixes/CraftRegalia" in files else "0",
                 POB2_TEST_CRAFT="1" if "Adapter/CalcFixes/CraftMain" in files else "0",
                 POB2_TEST_SYNC="1" if "Adapter/CalcFixes/SyncMain" in files else "0")
 
@@ -201,9 +203,17 @@ def main():
                 env.update(plugin_snapshot(tmp/mode, profile, args.plugin_package))
                 if not args.app:
                     require(env["POB2_TEST_CRAFT"] == "1", "候选安装器缺少涂油与增幅器")
+            boot = {}
+            if phase == "localized" and b"POB2_MANAGED_ENGINE" in (tmp/mode/"Launch.lua").read_bytes():
+                session = profile/"engine-test"
+                session.mkdir()
+                boot = dict(POB2_MANAGED_ENGINE="1", POB2_SESSION=session.as_posix())
             result = subprocess.run([*runner, TOOLS/"check_parity.lua"], cwd=tmp/mode, check=True,
-                                    env=dict(env, PARITY_MODE=mode), encoding="utf-8", stdout=subprocess.PIPE,
+                                    env=dict(env, PARITY_MODE=mode, **boot), encoding="utf-8", stdout=subprocess.PIPE,
                                     timeout=420)
+            if boot:
+                require("PASS\tmanaged engine" in result.stdout, "独立引擎启动检查失败")
+                print("PASS: managed engine readiness without a plugin snapshot")
             require(f"PASS\t{mode}\t{version}\t" in result.stdout, "未完成同版计算校验")
             if phase == "updated":
                 require("PASS\tplugin snapshot" in result.stdout, "插件包未成功激活")
@@ -214,13 +224,20 @@ def main():
                 if env["POB2_TEST_CRAFT"] == "1":
                     for key in ("ANOINT", "AUGMENTS", "CRAFT_PANEL"):
                         require(key+"\t" in result.stdout, "未完成涂油与增幅器回归 " + key)
+                if env["POB2_TEST_REGALIA"] == "1":
+                    for key in ("CORRUPT_SOCKETS", "REGALIA_VARIANTS", "REGALIA"):
+                        require(key+"\t" in result.stdout, "未完成华服和腐化孔回归 " + key)
+                if env["POB2_TEST_SQUIRE"] == "1":
+                    for key in ("SQUIRE", "SQUIRE_OWNER", "SQUIRE_GEAR"):
+                        require(key+"\t" in result.stdout, "未完成侍从插件回归 " + key)
                 if env["POB2_TEST_SYNC"] == "1":
                     require("LOCAL_SYNC\t" in result.stdout and "SYNC_HELP\t" in result.stdout,
                             "未完成本地存档、角色同步和导入帮助回归")
                 print("PASS: launcher snapshot, startup confirmation and plugin calculation parity")
             for line in result.stdout.splitlines():
                 if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t",
-                                    "MIRROR_WORDS\t", "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t", "ANOINT\t", "AUGMENTS\t", "CRAFT_PANEL\t")):
+                                    "MIRROR_WORDS\t", "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t", "ANOINT\t", "AUGMENTS\t", "CRAFT_PANEL\t",
+                                    "REGALIA\t", "REGALIA_VARIANTS\t", "CORRUPT_SOCKETS\t", "SQUIRE\t", "SQUIRE_OWNER\t", "SQUIRE_GEAR\t")):
                     print(line)
             if mode == "localized":
                 require(f"CLIENT\t{release}\n" in result.stdout, "客户端显示版本不符")

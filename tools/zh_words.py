@@ -7,7 +7,7 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT = "0.26.0-zh.3"
+CLIENT = "0.28.0-zh.1"
 SOURCE = ROOT / "hotfix" / f"{CLIENT}.json"
 PREFIX = f"POB2-ZH/1\t{CLIENT}\t".encode("ascii")
 GLYPHS = frozenset("".join(re.findall(

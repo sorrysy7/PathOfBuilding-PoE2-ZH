@@ -3,40 +3,44 @@ return function(load, output)
     local xml = [=[<PathOfBuilding2>
   <Build targetVersion="0_1" className="Sorceress" level="60" mainSocketGroup="1" characterLevelAutoMode="false" viewMode="TREE"/>
 </PathOfBuilding2>]=]
-    local keys, spirit, options = {}, {}, {}
-    for _,q in ipairs(data.questRewards) do
-        if q.useConfig ~= false and (q.Options or q.Stat) then
-            local k = "quest"..q.Description..q.Area..q.Info
-            keys[#keys+1] = k
-            if q.Options then options[k] = q.Options[1] end
-            if q.Stat and q.Stat:find(" to Spirit",1,true) then spirit[#spirit+1] = k end
+    local keys,own,incoming={}, {}, {}
+    for id,node in pairs(build.spec.nodes) do
+        if node.isQuestReward then
+            keys[#keys+1]=id
+            if node.isMultipleChoiceVariant then
+                own[id]=node.options[1].effectId
+                incoming[id]=node.options[#node.options].effectId
+            else
+                own[id]=id~=55625 and id~=7753
+                incoming[id]=id==55625
+            end
         end
     end
-    assert(#keys==17 and #spirit==3)
+    assert(#keys==19)
+    own[64768]=false
     local function set(values)
-        local cfg = build.configTab
-        for k,v in pairs(values) do cfg.input[k] = v end
-        cfg:UpdateControls()
-        cfg:BuildModList()
-    end
-    local function expect(values)
-        local cfg = build.configTab
-        for k,v in pairs(values) do
-            assert(cfg.input[k]==v, k.." got "..tostring(cfg.input[k]).." expected "..tostring(v))
-            local ctl = assert(cfg.varControls[k])
-            if type(v)=="boolean" then assert(ctl.state==v,k)
-            else assert(ctl.list[ctl.selIndex].val==v,k) end
+        local spec=build.spec
+        for id,val in pairs(values) do
+            local node=assert(spec.nodes[id])
+            if node.alloc then spec:DeallocSingleNode(node) end
+            if val then
+                spec:AllocNode(node)
+                if type(val)=="number" then assert(spec:SwitchVariantNode(id,val)) end
+            end
         end
+        spec:BuildAllDependsAndPaths()
+        build.buildFlag=true
     end
-    local own, incoming = {}, {}
-    for _,k in ipairs(keys) do
-        if options[k] then own[k], incoming[k] = options[k], "None"
-        else own[k], incoming[k] = true, false end
-    end
-    own[spirit[3]],incoming[spirit[3]] = false,true
-    -- Include an explicit None in the retained set too.
-    for _,k in ipairs(keys) do
-        if options[k] then own[k],incoming[k] = "None",options[k];break end
+    local function expect(values,spec)
+        spec=spec or build.spec
+        for id,val in pairs(values) do
+            local node=assert(spec.nodes[id])
+            local effect=spec.hashOverrides[id] and spec.hashOverrides[id].variantEffectId
+            assert((not not node.alloc)==(not not val),id.." allocation")
+            assert((not not spec.allocNodes[id])==(not not val),id.." allocated list")
+            assert(effect==(type(val)=="number" and val or nil),id.." choice")
+            assert(node.allocMode==0,id.." scope")
+        end
     end
     local function questSpirit()
         return LoadModule("Adapter/GearAdvisor/Report").new(build):questSpirit()
@@ -69,7 +73,8 @@ return function(load, output)
     set(incoming)
     local other = cfg:NewConfigSet(3,"Incoming")
     cfg:SetActiveConfigSet(other.id)
-    set(incoming)
+    local copied=build.treeTab:CopyTree(1,"Other tree")
+    build.treeTab:SetActiveSpec(copied.id)
     cfg.input.resistancePenalty=-20
     build.characterLevel=82
     local code=encode(assert(build:SaveDB("code")))
@@ -109,9 +114,10 @@ return function(load, output)
     expect(own)
     assert(questSpirit()==60 and build.characterLevel==82)
     assert(build.configTab.activeConfigSetId==3 and build.configTab.input.resistancePenalty==-20)
-    for k,v in pairs(incoming) do assert(build.configTab.configSets[1].input[k]==v,k) end
+    assert(build.treeTab.activeSpec==2)
+    expect(incoming,build.treeTab.specList[1])
     local stats=build.calcsTab.mainOutput.Spirit
-    assert(type(stats)=="number")
+    assert(stats==60,tostring(stats))
     load(assert(build:SaveDB("code")))
     expect(own)
     assert(build.calcsTab.mainOutput.Spirit==stats)
@@ -162,6 +168,65 @@ return function(load, output)
     confirm()
     expect(incoming)
     assert(questSpirit()==40)
+    -- The native character import replaces an existing tree in place.
+    c=current()
+    local char={class="Sorceress",level=77,name="Synthetic",league="Standard",jewels={},
+        passives={jewel_data={},specialisations={},hashes={7753,52660},quest_stats={"3 Broken Boss Faces"},
+            skill_overrides={["52660"]={name=build.spec.tree.nodes[52660].options[3].dn}}}}
+    click(c.keepQuestRewards)
+    build.importTab:ImportPassiveTreeAndJewels(char)
+    expect(own)
+    assert(build.configTab.placeholder.configBossFaceBroken==3 and questSpirit()==60)
+    click(c.keepQuestRewards)
+    build.importTab:ImportPassiveTreeAndJewels(char)
+    expect({[7753]=true,[52660]=23584,[46213]=false})
+    assert(questSpirit()==10)
+    -- A legacy 0.26 config contains only changes from the old defaults.
+    local legacy=[=[<Config activeConfigSet="1"><ConfigSet id="1">
+       <Input name="questInterlude 3Kriar VillageLythara" boolean="false"/>
+       <Input name="questAct 4Halls Of The DeadNgamahu&apos;s Test" string="+5 to Strength"/>
+       <Input name="questAct 3Venom CryptsVenom Draught" string="25% increased Mana Regeneration Rate"/>
+       <Input name="questInterlude 2QimahSeven Pillars" string="+5% to all Elemental Resistances"/>
+    </ConfigSet></Config>]=]
+    load((xml:gsub("</PathOfBuilding2>",function() return legacy.."</PathOfBuilding2>" end)))
+    expect({[7753]=false,[44745]=false,[7855]=28411,[52660]=23584,[55625]=false})
+    assert(questSpirit()==60 and build.calcsTab.mainOutput.Spirit==60)
+    load(assert(build:SaveDB("code")))
+    assert(questSpirit()==60 and build.calcsTab.mainOutput.Spirit==60)
+    local none={}
+    for _,id in ipairs(keys) do none[id]=false end
+    set(none)
+    load(assert(build:SaveDB("code")))
+    assert(questSpirit()==0)
+    -- Legacy rewards were config-wide. Migrate linked trees together and
+    -- never apply stale inputs from an inactive configuration on reload.
+    load(xml)
+    local key="questAct 4Halls Of The DeadNgamahu's Test"
+    local config=build.configTab
+    config.input[key]="+5 to Strength"
+    config:CopyConfigSet(1,"Alternate").input[key]="+5% to Fire Resistance"
+    config:CopyConfigSet(1,"Unlinked")
+    build.treeTab:CopyTree(1,"Alternate")
+    load(assert(build:SaveDB("code")))
+    expect({[7855]=28411,[55625]=true})
+    expect({[7855]=47471,[55625]=true},build.treeTab.specList[2])
+    assert(questSpirit()==100 and build.calcsTab.mainOutput.Spirit==100)
+    build.configTab:SetActiveConfigSet(3)
+    assert(build.configTab.input["zhLegacy:"..key]=="+5 to Strength")
+    set(none)
+    load(assert(build:SaveDB("code")))
+    expect(none)
+    expect({[7855]=47471,[55625]=true},build.treeTab.specList[2])
+    assert(questSpirit()==0 and build.calcsTab.mainOutput.Spirit==0)
+    -- A native tree alongside an empty one identifies a modern build.
+    -- Neither tree may inherit old inputs from a stale configuration.
+    build.configTab.input[key]="+5 to Strength"
+    load(assert(build:SaveDB("code")))
+    expect(none)
+    expect({[7855]=47471,[55625]=true},build.treeTab.specList[2])
+    build.treeTab:SetActiveSpec(2)
+    runCallback("OnFrame")
+    assert(questSpirit()==100 and build.calcsTab.mainOutput.Spirit==100)
     io.open, Inflate, main.OpenConfirmPopup, buildSites.DownloadBuild, OpenURL = origOpen, origInflate, origConfirm, origFetch, origURL
     output("IMPORT",#keys,"quest rewards, profile preference, missing Config, multiple sets, new/current/compare/link, reload")
 end
