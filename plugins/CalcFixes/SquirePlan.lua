@@ -15,6 +15,15 @@ local function example(slot)
     return examples[slot]
 end
 
+-- No sample references, owner levels or bonuses for a character without gear.
+function Plan.empty()
+    local refs={}
+    for _,slot in ipairs(Plan.slots) do refs[slot]=0 end
+    local x=Damage.owner({})
+    x.whirlLv,x.bellLv,x.bell,x.squireLv=0,1,false,0
+    return {refs=refs,bases={},x=x,source="owner",fresh=true}
+end
+
 function Plan.example()
     local refs={}
     for _,slot in ipairs(Plan.slots) do refs[slot]=raws[slot] and -1 or 0 end
@@ -80,7 +89,14 @@ end
 -- module name, item definition or path. All selections refer to this build.
 local function persist(build,plan)
     local a={version="1",source=plan.source}
-    for key,v in pairs(plan.x) do a[key]=tostring(v) end
+    a.gearSource=plan.gearSource
+    a.fresh=plan.fresh and "true" or nil
+    -- Recompute combat overrides for each candidate. The file keeps the
+    -- manual values, even if the current encounter temporarily hides them.
+    for key,v in pairs(plan.x) do
+        if plan.manualCombat and plan.manualCombat[key]~=nil then v=plan.manualCombat[key] end
+        if key~="fireRes" and key~="coldRes" and key~="lightRes" then a[key]=tostring(v) end
+    end
     -- Save only explicit manual corrections, never freeze the Knight's
     -- entire current output as an override on the next calculation.
     for key,v in pairs(plan.adjust or {}) do a["adjust"..key]=tostring(v) end
@@ -94,7 +110,7 @@ end
 local bounds={
     squireLv={1,40},whirlLv={1,40},bellLv={1,40},quality={0,40},weakness={0,10},
     res={-200,100},chaosRes={-200,100},reduction={0,100},hits={1,30},spins={1,20},
-    waves={0,10},uptime={0,100},ailments={0,3},
+    waves={0,10},uptime={0,100},ailments={0,3},rage={0,30},
 }
 local signed={inc=true,speed=true,critInc=true,nearInc=true,nearSpeed=true,nearCrit=true,haste=true}
 function Plan.number(key,v)
@@ -114,7 +130,9 @@ function Plan.load(build)
         end
     end
     if not a or a.version~="1" then return end
-    local plan=Plan.example()
+    local plan=Plan.empty()
+    plan.fresh=a.fresh=="true"
+    if a.gearSource=="import" or a.gearSource=="kept" or a.gearSource=="paste" or a.gearSource=="manual" then plan.gearSource=a.gearSource end
     plan.source=a.source=="owner" and "owner" or "guide"
     -- The upstream XML reader only accepts alphanumeric attribute names.
     plan.adjust={manualWhirl=Plan.number("whirlLv",a.adjustmanualWhirl),

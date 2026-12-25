@@ -139,13 +139,16 @@ function M.merge(build, bytes)
     for key, saver in pairsSortByKey(build.savers) do
         if key=="Tree" or key=="Items" or key=="Skills" then
             table.insert(result,sections[key])
-        else
+        elseif key~="SquirePlan" then
             local node={elem=key}
             saver:Save(node)
             if key=="Import" then node.attrib.importLink=nil end
             table.insert(result,node)
         end
     end
+    -- The references are local to the incoming Items section. Reusing the
+    -- old saver here could silently equip the Knight's new items by ID.
+    if sections.SquirePlan then table.insert(result,sections.SquirePlan) end
     return common.xml.ComposeXML(result)
 end
 
@@ -165,8 +168,8 @@ function M.attach(tab, readCode, apply)
             if tab.zhSource~="ninja" or not ninja.open(tab.zhSourceURL) then OpenURL("https://poe.ninja/poe2/builds") end
         end)
     c.ninjaProfile.shown=M.enabled
-    c.ninjaProfile.tooltipText=function() return L("在角色页复制 PoB 码，粘贴到下方导入框。",
-        "Copy the PoB code from a character page and paste it below.") end
+    c.ninjaProfile.tooltipText=function() return L("在角色页复制 PoB 码。若码中缺少侍从装备，可从 Squire 复制物品后按 F6 粘贴。",
+        "Copy the PoB code. If gear is missing, paste the Squire items in F6.") end
     local go=c.importCodeGo
     local label,enabled=go.label,go.enabled
     go.label=function() return not tab.importCodeFetching and M.enabled() and actionLabel(tab) or label() end

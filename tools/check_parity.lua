@@ -218,11 +218,17 @@ if mode == "localized" and tools then
     end
     run(tools.."/test_tree_input.lua")(build)
     compare(adjusted,capture(),"Chinese tree input")
-    run(tools.."/test_gear_preview.lua")(build, LoadModule("Adapter/GearAdvisor/Preview"))
-    run(tools.."/test_gear_ui.lua")(build, fixture==":sample:", tools)
+    -- Independent expectation for the actor selected by this real fixture.
+    -- Never substitute the player's hit when the Squire has no estimate.
+    local function expectedDamage(out,base)
+        if base.SquireActive then return out.SquireDPS end
+        return out.CombinedDPS
+    end
+    run(tools.."/test_gear_preview.lua")(build, LoadModule("Adapter/GearAdvisor/Preview"),expectedDamage)
+    run(tools.."/test_gear_ui.lua")(build, fixture==":sample:", tools,expectedDamage)
     local preview = LoadModule("Adapter/GearAdvisor/Preview")
-    run(tools.."/test_gear_affixes.lua")(build, LoadModule("Adapter/GearAdvisor/Affixes"), preview)
-    run(tools.."/test_gear_rankings.lua")(preview.build(build,{}), LoadModule("Adapter/GearAdvisor/Rankings"))
+    run(tools.."/test_gear_affixes.lua")(build, LoadModule("Adapter/GearAdvisor/Affixes"), preview,expectedDamage)
+    run(tools.."/test_gear_rankings.lua")(preview.build(build,{}), LoadModule("Adapter/GearAdvisor/Rankings"),expectedDamage)
     run(tools.."/test_equipment.lua")(build)
     compare(adjusted, capture(), "gear advisor")
     check("plugin integration")
@@ -290,6 +296,11 @@ if mode == "localized" and tools then
         if modLib.zhSquireStats then
             run(tools.."/test_squire_live.lua")(load,output,switch)
             run(tools.."/test_gear_squire.lua")(load,output)
+            if LoadModule("Adapter/CalcFixes/SquirePlan").empty then
+                run(tools.."/test_squire_combat.lua")(load,output)
+                run(tools.."/test_squire_paste.lua")(load,output)
+                run(tools.."/test_squire_import.lua")(load,output,switch)
+            end
         end
         check("Squire equipment, owner and rotation")
     end

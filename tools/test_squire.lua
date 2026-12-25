@@ -33,6 +33,9 @@ assert(tab.controls.zhSquire and not initial:find("<SquirePlan"))
 runCallback("OnKeyDown","F6")
 local p=e.instance
 assert(p and main.popups[1]==p.popup and p.popup)
+-- Use the guide explicitly. An imported build without real Squire gear
+-- must not silently receive these items in the normal F6 workflow.
+controls().reset:Click()
 local c=controls()
 checkSlots(c)
 for i=1,6 do
@@ -68,6 +71,70 @@ assert(scenario({life=6899}).steps==68 and scenario({life=6900}).steps==69)
 assert(scenario({link=false,near=false}).base==385)
 local solo=scenario({bell=false})
 assert(solo.used==1 and solo.waves==0 and solo.drop==0 and solo.whirlDPS==solo.total)
+if Plan.empty then
+    local gear=copyTable(g,true)
+    local x=D.example()
+    assert(x.rage==0 and x.syncCombat==false and not r.canGainRage and r.rage==0 and r.finality==0)
+    -- A two-second lock overlaps the bell animation. Only unlocked enemy
+    -- hits generate Combo. The additional spin still deals normal damage.
+    gear.finalityPerCombo=0.5
+    local lock=D.calc(x,gear)
+    assert(lock.finality==2 and lock.spins==2 and x.spins==1)
+    approx(lock.time,2*r.turn+r.drop)
+    approx(lock.total,scenario({spins=2}).total)
+    approx(lock.crit,r.crit)
+    x.spins=4
+    approx(D.calc(x,gear).total,scenario({spins=4}).total)
+    x.bell=false
+    local none=D.calc(x,gear)
+    assert(none.spins==1 and none.finality==0)
+    approx(none.total,solo.total)
+    x.bell,x.spins,x.hits=true,1,2
+    assert(D.calc(x,gear).spins==4)
+    gear.finalityPerCombo=r.drop/4
+    approx(D.calc(x,gear).total,scenario({hits=2}).total)
+    x.hits,x.rage=6,30
+    gear.finalityPerCombo=0
+    approx(D.calc(x,gear).total,r.total)
+    gear.rageOnHit=1
+    x.rage=0
+    approx(D.calc(x,gear).total,r.total)
+    x.rage=13
+    local raging=D.calc(x,gear)
+    assert(raging.canGainRage and raging.rage==13)
+    for _,key in ipairs({"total","whirlDPS","impactDPS","waveDPS"}) do
+        approx(raging[key],r[key]*1.13)
+    end
+    gear.rageOnHit=4
+    approx(D.calc(x,gear).total,raging.total)
+    x.rage=99
+    approx(D.calc(x,gear).total,r.total*1.3)
+    gear.maxRageBonus=-10
+    approx(D.calc(x,gear).total,r.total*1.2)
+    x.rage=-1
+    approx(D.calc(x,gear).total,r.total)
+end
+do
+    -- Different effective resistances only apply in sync mode. Random
+    -- elemental gains and bell ailments must share the same average scale.
+    local x=D.example()
+    x.res,x.fireRes,x.coldRes,x.lightRes=50,100,0,50
+    approx(D.calc(x,g).total,scenario({res=50}).total)
+    x.syncCombat=true
+    local split=D.calc(x,g)
+    local gear=copyTable(g,true)
+    gear.gainPhysAsRandom=30
+    x.ailments=2
+    local dynamic=D.calc(x,gear)
+    x.syncCombat=false
+    local flat=D.calc(x,gear)
+    approx(dynamic.total-split.total,flat.total-scenario({res=50}).total)
+    assert(split.total~=scenario({res=50}).total)
+    approx(scenario({res=50,syncCombat=true}).total,scenario({res=50}).total)
+    approx(scenario({res=100,syncCombat=true,fireRes=0}).total+
+        scenario({res=100,syncCombat=true,coldRes=0}).total+
+        scenario({res=100,syncCombat=true,lightRes=0}).total-2*scenario({res=100}).total,r.total)
+end
 assert(not D.calc(D.example(),{weaponType="Two Hand Mace",aps=1.4}))
 assert(D.weaponFits("Quarterstaff") and not D.weaponFits("Staff"))
 assert(not D.calc(D.example(),{weaponType="Staff",aps=1.6}))
@@ -135,6 +202,7 @@ controls().close:Click()
 load(initial)
 assert(not build:SaveDB("test"):find("<SquirePlan"))
 p=open()
+controls().reset:Click()
 approx(p.result.total,r.total)
 controls().close:Click()
 switch(false,"squire-dps")

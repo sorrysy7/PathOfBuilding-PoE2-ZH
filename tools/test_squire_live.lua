@@ -52,6 +52,10 @@ local initial=build.calcsTab.mainOutput
 assert(initial.SquireActive and not initial.SquireDPS and initial.SquireNote:find("F6") and sidebar("F6"))
 assert(not build:SaveDB("unchanged"):find("<SquirePlan"))
 local p=open()
+if controls().pasteGear then
+    assert(not p.result and not next(p.items))
+    controls().reset:Click()
+end
 local start=p.result.total
 assert(p.plan.source=="owner" and p.plan.x.near and p.plan.x.life==initial.Life)
 local out=apply()
@@ -133,6 +137,10 @@ assert(not missing.SquireDPS and missing.SquireNote:find("F6"))
 fixture("")
 local empty=open()
 assert(not empty.result and not controls().apply:IsEnabled())
+if controls().pasteGear then
+    controls().reset:Click()
+    controls().page2:Click()
+end
 controls().whirlLv:SetText("21",true)
 local solo=empty.result.total
 eq(apply().SquireDPS,solo)

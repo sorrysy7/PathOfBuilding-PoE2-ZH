@@ -21,6 +21,7 @@ function M.example()
         near=true, link=true, isolated=false, banner=false, intimidate=false, onslaught=false,
         weakness=0, haste=0, shock=0, res=0, chaosRes=0, reduction=0,
         levels=false, bell=true, hits=6, spins=1, waves=3, uptime=100, ailments=0,
+        rage=0, syncCombat=false,
     }
 end
 
@@ -65,7 +66,6 @@ function M.calc(x,g,skills)
     local bell,impact,wave=unpack(be.statSets)
     local combo=stat(bell,"active_skill_required_number_of_combo_stacks")
     if x.hits<1 or x.spins<1 then return nil,"hits" end
-    local spins=x.bell and max(x.spins,ceil(combo/x.hits)) or 1
     local str=floor((s[1]+x.str+x.gemStr+gear("str"))*ratio(gear("strInc")))
     local iron=g.crown and g.iron and floor(str/2) or 0
     local steps=floor(x.life/100)
@@ -75,6 +75,13 @@ function M.calc(x,g,skills)
     if speed<=-100 then return nil,"speed" end
     local turn=(1/g.aps+w.additionalAttackTime)/ratio(speed)
     local drop=x.bell and 1/(g.aps*ratio(b.attackSpeedMultiplier)*ratio(speed)) or 0
+    -- Model Finality starting when the previous bell spends its Combo. The
+    -- placement animation overlaps the lock. Hits are spread uniformly over
+    -- each full turn, and deal damage even while they cannot earn new Combo.
+    -- Neither of these skills advertises a Final Strike for the crit bonus.
+    local finality=x.bell and combo*gear("finalityPerCombo") or 0
+    local locked=max(0,finality-drop)
+    local spins=x.bell and max(x.spins,ceil(locked/turn+combo/x.hits-1e-9)) or 1
     local period=max(x.bell and b.cooldown or 0,turn*spins+drop)
     -- Clock starts just after placing the previous bell. Only successful
     -- enemy Strikes pay for the next one. Do not count a hit on the bell
@@ -95,8 +102,14 @@ function M.calc(x,g,skills)
     local critAvg=1+chance*bonus/10000
     local used=1+(x.bell and period<=8 and 1 or 0)
     local perSkill=stat(sq.statSets[1],"dynamic_minion_skills_used_in_8_seconds_damage_+%_final")
+    -- A melee hit affix permits Rage but guarantees no specific coverage.
+    -- Use only the configured Squire stacks, once per attack, never the
+    -- Knight's stacks or one damage multiplier per Rage source.
+    local canGainRage=gear("rageOnHit")>0
+    local maxRage=max(0,min(30,30+gear("maxRageBonus")))
+    local rage=canGainRage and min(maxRage,max(0,floor(tonumber(x.rage) or 0))) or 0
     local more=ratio(used*perSkill)*(x.giant and 1.2 or 1)*(x.feeding and 1.35 or 1)
-        *(x.siege and x.isolated and 1.25 or 1)*ratio(banner)
+        *(x.siege and x.isolated and 1.25 or 1)*ratio(banner)*ratio(rage)
     local taken=ratio(x.shock+(x.intimidate and 10 or 0))
     local link=x.link and x.linkFire+x.linkPct*x.life/100 or 0
     local function flatDamage(key,kind)
@@ -119,7 +132,7 @@ function M.calc(x,g,skills)
     local sum,eleScale=0,0
     for _,k in ipairs({"phys","fire","cold","light","chaos"}) do
         local elem=k~="phys" and k~="chaos"
-        local res=elem and x.res or (k=="phys" and x.reduction or x.chaosRes)
+        local res=elem and ((x.syncCombat and x[k.."Res"]) or x.res) or (k=="phys" and x.reduction or x.chaosRes)
         local scale=ratio(inc+gear(k.."Inc")+(elem and elemental or typed[k]))*ratio(-res)
         local added=elem and flat.phys*(gear("gainPhysAsRandom")/3+fromPhys[k])/100
             or k=="chaos" and (flat.fire+flat.cold+flat.light)*(x.elemGainChaos or 0)/100 or 0
@@ -139,6 +152,7 @@ function M.calc(x,g,skills)
     local a,d,t=whirl*spins*x.hits*rate,(x.bell and slam or 0)*rate,shock*waves*rate
     return {total=a+d+t,whirlDPS=a,impactDPS=d,waveDPS=t,whirl=whirl,impact=slam,wave=shock,
         wl=wl,bl=bl,crit=chance,bonus=bonus,str=str,iron=iron,inc=inc,speed=speed,steps=steps,base=base,
-        turn=turn,drop=drop,time=period,spins=spins,waves=waves,cap=cap,more=more,used=used,link=link}
+        turn=turn,drop=drop,time=period,spins=spins,waves=waves,cap=cap,more=more,used=used,link=link,
+        finality=finality,rage=rage,canGainRage=canGainRage,maxRage=maxRage}
 end
 return M

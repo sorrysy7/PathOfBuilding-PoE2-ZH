@@ -104,6 +104,8 @@ local function panel()
     local manager=main.pluginManager
     assert(manager:open("squire-dps"))
     local p=manager.byId["squire-dps"].instance
+    -- A new Knight has no Squire equipment until the player chooses it.
+    p.popup.controls.reset:Click()
     p.popup.controls.owner:Click()
     assert(p.plan.source=="owner")
     return p

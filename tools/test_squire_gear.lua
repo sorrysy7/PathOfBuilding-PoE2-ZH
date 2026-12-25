@@ -25,6 +25,38 @@ return function(load, output)
         LightningMax=311, TotalDPS=616, AttackRate=1.60, CritChance=18.20})
     check(Gear.read({}), {phys=0, str=0, crit=0, aps=0, melee=0, strike=0, gain=0,
         maligaro=false, crown=false, iron=false})
+    if LoadModule("Adapter/CalcFixes/SquirePlan").empty then
+        check(Gear.read({}),{finalityPerCombo=0,rageOnHit=0})
+        local base=[[Rarity: UNIQUE
+Duality
+Runemastered Warding Quarterstaff
+Implicits: 0
+250% increased Physical Damage
+20% increased Attack Speed
+]]
+        local finality="Gain Finality for 0.5 seconds per Combo expended when using Skills"
+        local guard="Gain 800 Guard for 0.5 seconds per Combo expended when using Skills"
+        local glove=[[Rarity: RARE
+Test
+Fine Bracers
+Implicits: 0
+Gain 1 Rage on Melee Hit]]
+        local test={["Weapon 1"]=parse(base..guard),Gloves=parse(glove.." while a Buried Blade is in your Presence")}
+        check(Gear.read(test),{finalityPerCombo=0,rageOnHit=0})
+        test["Weapon 1"],test.Gloves=parse(base..finality.."\n"..guard),parse(glove)
+        check(Gear.read(test),{finalityPerCombo=0.5,rageOnHit=1})
+        test["Weapon 1"]=parse(base..finality.." "..guard)
+        check(Gear.read(test),{finalityPerCombo=0.5,rageOnHit=1})
+        test["Weapon 1"]=parse(base..finality:gsub("0%.5","0.4"))
+        check(Gear.read(test),{finalityPerCombo=0.4,rageOnHit=1})
+        test.Gloves=parse(glove:gsub("Gain 1","{range:0.5}Gain (1-3)").."\n-10 to Maximum Rage")
+        check(Gear.read(test),{rageOnHit=2,maxRageBonus=-10})
+        for _,item in pairs(test) do
+            for _,line in ipairs(item.explicitModLines) do line.disabled=true end
+            item:BuildModList()
+        end
+        check(Gear.read(test),{finalityPerCombo=0,rageOnHit=0})
+    end
     local gloves = parse([[Rarity: RARE
 Test
 Fine Bracers

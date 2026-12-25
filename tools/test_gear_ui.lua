@@ -1,6 +1,6 @@
 -- Run inside a disposable, already loaded headless build. Tests the actual
 -- catalog, dialogs, click handlers and recalculation loop; no OS clipboard.
-return function(build, synthetic, tools)
+return function(build, synthetic, tools, expectedDamage)
     local app, key = main, "gear-advisor"
     local manager = assert(app.pluginManager)
     local entry = assert(manager.byId[key])
@@ -49,8 +49,8 @@ return function(build, synthetic, tools)
     end
     for _,r in ipairs(s.results) do
         local output = calc({repSlotName=r.slot, repItem=r.item}, false)
-        assert(equal(r.beforeDps,base.CombinedDPS) and equal(r.beforeEhp,base.TotalEHP))
-        assert(equal(r.afterDps,output.CombinedDPS) and equal(r.afterEhp,output.TotalEHP))
+        assert(equal(r.beforeDps,expectedDamage(base,base)) and equal(r.beforeEhp,base.TotalEHP))
+        assert(equal(r.afterDps,expectedDamage(output,base)) and equal(r.afterEhp,output.TotalEHP))
     end
     click("best")
     local seen = {}
@@ -204,7 +204,7 @@ return function(build, synthetic, tools)
         for name,id in pairs(equipped) do assert(tab.slots[name].selItemId==id) end
         local after=calc({repSlotName=slot,repItem=item},false)
         local row=draft.result.comparison
-        assert(equal(row.afterDps,after.CombinedDPS) and equal(row.afterEhp,after.TotalEHP))
+        assert(equal(row.afterDps,expectedDamage(after,base)) and equal(row.afterEhp,after.TotalEHP))
         tab:Undo()
         assert(#tab.itemOrderList==count and not tab.items[item.id])
         list:UpdateList()

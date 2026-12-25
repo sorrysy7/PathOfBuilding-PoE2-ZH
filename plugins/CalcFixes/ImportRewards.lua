@@ -1,14 +1,58 @@
 -- The 1.7 host loads this UI adapter even with calculation fixes disabled.
 local sync = LoadModule("Adapter/CalcFixes/SyncMain")
-local M = { route=sync.route, reset=sync.reset, action=sync.action }
+local squire = LoadModule("Adapter/CalcFixes/SquireImport")
+local M = {}
 local function L(zh, en)
     return ZhCN.active and zh or en
 end
 
+function M.reset(tab)
+    tab.zhCharacter=nil
+    sync.reset(tab)
+end
+
+-- JSON is local input only. Do not pass a credential-bearing object to URL
+-- handlers, enable development mode or invoke the unconfirmed native path.
+function M.route(tab,text)
+    if text:sub(1,1)~="{" then return sync.route(tab,text) end
+    local char,reason=squire.decode(text)
+    tab.zhCharacter=char
+    tab.importCodeValid=char~=nil
+    if char then
+        tab.importCodeDetail=colorCodes.POSITIVE..(char.squire and #char.squire>0
+            and L("本地角色 JSON · 侍从装备 ","Local JSON · Squire items ")..#char.squire
+            or L("本地角色 JSON · 无侍从装备","Local JSON · no Squire gear"))
+    elseif reason=="private" then
+        tab.controls.importCodeIn:SetText("",false)
+        tab.importCodeDetail=colorCodes.NEGATIVE..L("请移除令牌、密码或 Cookie","Remove credentials or cookies")
+    else
+        tab.importCodeDetail=colorCodes.NEGATIVE..L("需完整的角色 JSON","Invalid character JSON")
+    end
+    return true
+end
+
+function M.action(tab)
+    -- The local XML picker updates the tab without running the text callback.
+    if tab.zhSource or tab.importCodeXML then tab.zhCharacter=nil end
+    if not tab.zhCharacter then return sync.action(tab) end
+    if tab.zhCharacter.squire and #tab.zhCharacter.squire>0 and not main.pluginManager:enabled("squire-dps") then
+        main:OpenMessagePopup(L("角色 JSON","Character JSON"),
+            L("此角色带有侍从装备，请先在 F8 启用侍从插件。","Enable the Squire plugin in F8 before importing this gear."))
+        return true
+    end
+    if tab.controls.importCodeMode.selIndex==3 then
+        main:OpenMessagePopup(L("角色 JSON","Character JSON"),
+            L("请先导入为新流派，生成流派码后再对比。","Import as new and generate a code before comparing."))
+    else
+        tab.zhApply()
+    end
+    return true
+end
+
 function M.instructions()
     if sync.enabled() then
-        return L("选择角色来源，或在下方粘贴流派码和分享链接。无需登录。",
-                 "Choose a source or paste a build code or link below. No login required.")
+        return L("选择角色来源，或粘贴流派码、分享链接或角色 JSON。请勿粘贴登录凭据。",
+                 "Paste a build code, share link or character JSON. Never paste credentials.")
     end
     return L("国服：复制 WeGame 角色分享链接，在编年史转成 PoB Code，再粘贴到下方。",
              "China realm: convert a WeGame character link on PoE2DB, then paste the PoB Code below.")
@@ -36,7 +80,7 @@ function M.selected(tab)
     return c.keepQuestRewards and c.keepQuestRewards.state and c.importCodeMode.selIndex ~= 3
 end
 
-function M.warning(tab)
+local function warning(tab)
     if sync.partial(tab) then
         return colorCodes.WARNING .. L("仅更新角色：替换等级、天赋、装备和技能。^7\n保留当前配置、任务奖励和笔记。请确认是同一个角色。",
             "Replace level, trees, items and skills.^7\nKeep configurations, quest rewards and notes. Check the character first.")
@@ -47,6 +91,19 @@ function M.warning(tab)
     end
     return colorCodes.WARNING .. L("导入将覆盖当前流派的全部内容，包括任务奖励。",
         "Warning:^7 Importing to the current build will erase ALL existing data for this build.")
+end
+
+local function keeping(tab)
+    local c=tab.controls
+    return c.keepSquire and c.keepSquire.state and c.importCodeMode.selIndex~=3 and squire.canKeep(tab.build)
+end
+
+function M.warning(tab)
+    local text=warning(tab)
+    if keeping(tab) then
+        return text.."\n"..L("来源未提供侍从装备时，保留当前侍从实装。","Keep local Squire gear if absent from the source.")
+    end
+    return text
 end
 
 -- Only the preference for replacing the current build persists. New builds
@@ -62,6 +119,7 @@ end
 function M.attach(tab, readCode, apply)
     local c = tab.controls
     sync.attach(tab, readCode, apply)
+    squire.attach(tab)
     c.cnConverter = new("ButtonControl"):ButtonControl(
         {"TOPLEFT", c.characterImportAnchor, "TOPLEFT"}, {function() return sync.enabled() and 408 or 0 end, -3, 194, 20},
         function() return L("国服  编年史转码", "WeGame to PoB (PoE2DB)") end,
@@ -109,10 +167,36 @@ function M.attach(tab, readCode, apply)
     end
     keep.enabled = function() return mode.selIndex ~= 3 and not tab.importCodeFetching and not sync.partial(tab) end
     c.keepQuestRewards = keep
+    local gear = new("CheckBoxControl"):CheckBoxControl(
+        {"TOPLEFT",mode,"BOTTOMLEFT"},{0,function() return sync.enabled() and 32 or 7 end,18},
+        L("保留当前侍从实装","Keep current Squire gear"),nil,
+        function() return L("同一角色再次导入时，若来源未带侍从装备，复制当前流派已应用的实装与战斗设置。\n来源有独立方案时优先使用来源。示例、失效引用和空位不会带入。仅本次生效。",
+            "Only for the same character. Use the local applied gear and conditions if absent from the source.\nIncoming plans take priority. Examples and missing gear are excluded. This import only.") end,false)
+    gear.labelRight=true
+    gear.label=function()
+        local text=L("保留当前侍从实装","Keep current Squire gear")
+        gear.labelWidth=DrawStringWidth(14,"VAR",text)+5
+        return text
+    end
+    gear.shown=function() return main.pluginManager and main.pluginManager:enabled("squire-dps") end
+    gear.enabled=function() return mode.selIndex~=3 and not tab.importCodeFetching and squire.canKeep(tab.build) end
+    c.keepSquire=gear
+    c.squireHint=new("LabelControl"):LabelControl({"LEFT",gear,"RIGHT"},
+        {function() return gear.labelWidth+14 end,0,0,14},function()
+            if not squire.canKeep(tab.build) then
+                return "^8"..L("先在 F6 应用自己的侍从装备。","Apply actual gear in F6 first.")
+            end
+            return "^8"..L("仅同一角色且来源缺少侍从装备时勾选。","Only for the same character with missing gear.")
+        end)
+    c.squireHint.shown=gear.shown
+    c.sectionBuild.height=function()
+        return 182+(sync.enabled() and 25 or 0)+(gear.shown() and 25 or 0)
+    end
     local function refresh()
         keep.state = sync.partial(tab) or byMode[mode.selIndex]
     end
     mode.selFunc = function(index)
+        gear.state=false
         if index~=1 then c.syncOnly.state=false end
         refresh()
     end
@@ -242,9 +326,11 @@ end
 
 function M.load(tab, fileName, name)
     local build = tab.build
-    if build.importTab~=tab or not build.savers or not tab.importCodeXML then return false end
-    local xml = tab.importCodeXML
-    if sync.partial(tab) then
+    local xml=tab.importCodeXML
+    local char=not xml and tab.zhCharacter
+    if build.importTab~=tab or not build.savers or not (xml or char) then return false end
+    local partial,carry=sync.partial(tab),keeping(tab) and squire.references(build)
+    if partial and not char then
         local ok, merged = pcall(sync.merge, build, xml)
         if not ok or not merged then
             main:OpenMessagePopup(L("未更新角色","Sync cancelled"),
@@ -267,8 +353,14 @@ function M.load(tab, fileName, name)
         return false
     end
     build:Shutdown()
-    local loaded = pcall(build.Init,build,fileName,name,xml,false,link,rewards)
+    local loaded = pcall(function()
+        if char then xml=squire.render(build,char,partial and backup) end
+        if carry then xml=squire.keep(xml,backup,carry) end
+        build:Init(fileName,name,xml,false,link,rewards)
+        if build.savers and build.abortSave==false then squire.finish(build) end
+    end)
     if loaded and build.savers and build.abortSave==false then return true end
+    if build.savers then build:Shutdown() end
     main.newMode,main.newModeArgs=oldMode,oldArgs
     build:Init(oldFile,oldName,backup,false,oldLink)
     build.viewMode,build.modFlag,build.unsaved=oldView,oldUnsaved,oldUnsaved
@@ -310,6 +402,7 @@ local function applyRewards(spec, rewards, fromCharacter)
 end
 
 function M.restore(build, rewards, fromCharacter)
+    if not fromCharacter then squire.restore(build) end
     local byTree=fromCharacter and {} or legacyByTree(build)
     -- The import checkbox always affects only the active destination tree.
     if rewards then byTree[build.spec]=rewards end

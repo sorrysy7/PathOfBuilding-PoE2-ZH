@@ -149,6 +149,7 @@ def plugin_snapshot(runtime, profile, package=None):
                 POB2_ADDONS="1", POB2_TEST_PLUGINS="1",
                 POB2_TEST_IMPORT="1" if "Adapter/CalcFixes/ImportRewards" in files else "0",
                 POB2_TEST_SQUIRE="1" if "Adapter/CalcFixes/SquireMain" in files else "0",
+                POB2_TEST_SQUIRE_IMPORT="1" if "Adapter/CalcFixes/SquireImport" in files else "0",
                 POB2_TEST_SQUIRE_LIVE="1" if "Adapter/CalcFixes/SquireLive" in files else "0",
                 POB2_TEST_MAGEBLOOD="1" if "Adapter/CalcFixes/Mageblood" in files else "0",
                 POB2_TEST_REGALIA="1" if "Adapter/CalcFixes/CraftRegalia" in files else "0",
@@ -237,6 +238,9 @@ def main():
                 if env["POB2_TEST_SQUIRE_LIVE"] == "1":
                     require("SQUIRE_LIVE\t" in result.stdout and "GEAR\tSquire" in result.stdout,
                             "未完成侍从联动或装备顾问回归")
+                if env["POB2_TEST_SQUIRE_IMPORT"] == "1":
+                    for key in ("SQUIRE_IMPORT", "SQUIRE_COMBAT", "SQUIRE_PASTE"):
+                        require(key+"\t" in result.stdout, "未完成侍从装备导入和战斗条件回归 " + key)
                 if env["POB2_TEST_SYNC"] == "1":
                     require("LOCAL_SYNC\t" in result.stdout and "SYNC_HELP\t" in result.stdout,
                             "未完成本地存档、角色同步和导入帮助回归")
@@ -245,6 +249,7 @@ def main():
                 if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t",
                                     "MIRROR_WORDS\t", "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t", "ANOINT\t", "AUGMENTS\t", "CRAFT_PANEL\t",
                                     "MAGEBLOOD\t", "SQUIRE_LIVE\t", "GEAR\tSquire",
+                                    "SQUIRE_IMPORT\t", "SQUIRE_COMBAT\t", "SQUIRE_PASTE\t",
                                     "REGALIA\t", "REGALIA_VARIANTS\t", "CORRUPT_SOCKETS\t", "SQUIRE\t", "SQUIRE_OWNER\t", "SQUIRE_GEAR\t")):
                     print(line)
             if mode == "localized":

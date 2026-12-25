@@ -1,8 +1,8 @@
 -- Headless regression, using the actual upstream solver and a disposable build.
 -- The fixture can be a bare build. This test never needs any player gear.
-return function(build, Preview)
+return function(build, Preview, expectedDamage)
     local function compare(expected, actual)
-        for _, key in ipairs({"CombinedDPS", "TotalEHP", "Life", "Mana", "Str", "Dex",
+        for _, key in ipairs({"CombinedDPS", "SquireActive", "SquireDPS", "TotalEHP", "Life", "Mana", "Str", "Dex",
                 "Int", "FireResist", "ColdResist", "LightningResist"}) do
             local a, b = expected[key], actual[key]
             assert(a == b or a and b and math.abs(a-b) <= 1e-7 * math.max(1, math.abs(a)),
@@ -27,7 +27,8 @@ return function(build, Preview)
     local function advance(current, step, steps)
         local calculate = current.calcsTab:GetMiscCalculator()
         local output = calculate({repSlotName = step.slot, repItem = step.item}, false)
-        step.afterDps, step.afterEhp = output.CombinedDPS, output.TotalEHP
+        step.squire = reference.SquireActive
+        step.afterDps, step.afterEhp = expectedDamage(output,reference), output.TotalEHP
         local updated = Preview.build(build, steps)
         compare(output, updated.calcsTab.mainOutput)
         for _, choice in ipairs(steps) do

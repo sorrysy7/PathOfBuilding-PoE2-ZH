@@ -250,6 +250,74 @@ local function native(build,envOverride)
     return hasNative
 end
 
+-- Mirror CalcOffence's target resistance, before the attacker's penetration
+-- or skill-specific overrides. The Knight's own hit is not the Squire's.
+local function resistance(enemy,input,kind)
+    local name=kind.."Resist"
+    local shared=kind~="Chaos" and "ElementalResist" or nil
+    local value=enemy:Override(nil,name)
+    if not value then
+        value=enemy:Sum("BASE",nil,name,shared)*math.max(0,calcLib.mod(enemy,nil,name,shared))
+    end
+    local cap=data.misc.EnemyMaxResist
+    if not enemy:Flag(nil,"DoNotChangeMaxResFromConfig") then
+        cap=math.min(data.misc.MaxResistCap,math.max(cap,input["enemy"..name] or cap))
+    end
+    return math.max(data.misc.ResistFloor,math.min(cap,value))
+end
+
+local function fromSource(db,typ,name,source)
+    local amount=0
+    for _,row in ipairs(db:Tabulate(typ,nil,name)) do
+        if row.mod.source==source then amount=amount+row.value end
+    end
+    return amount
+end
+
+-- Keep target conditions separate from self buffs. Unset inputs leave F6's
+-- manual scenario intact. A planted banner does not establish range, nor
+-- does LinkedToMinion identify which minion the player chose.
+local function combat(env,out)
+    local input=env.configInput or {}
+    local values={}
+    local state={values=values,
+        banner=out.bannerPct~=nil and env.modDB:GetCondition("BannerPlanted") or false,
+        link=out.linkFire~=nil and out.linkPct~=nil}
+    if env.mode_combat~=false and input.minionBuffOnslaught then values.onslaught=true end
+    local enemy=env.enemyDB
+    if not enemy or env.mode_effective==false then return state end
+    if enemy:GetCondition("Isolated") then values.isolated=true end
+    if enemy:GetCondition("Intimidated") or enemy:GetCondition("Party:Intimidated") then values.intimidate=true end
+    if enemy:GetCondition("Shocked") then
+        -- Take only the active, stack-adjusted Shock row, never every
+        -- DamageTaken modifier (which includes Intimidate separately).
+        values.shock=fromSource(enemy,"INC","DamageTaken","Shock")
+    end
+    if enemy:GetCondition("ApplyCriticalWeakness") then
+        values.weakness=math.min(10,fromSource(enemy,"BASE","SelfCritChance","Critical Weakness"))
+    end
+    -- Presets can supply a real target value of zero (e.g. boss chaos
+    -- resistance). Keep it distinct from a blank field on a custom enemy.
+    local function configured(key)
+        return input[key]~=nil or env.configPlaceholder and env.configPlaceholder[key]~=nil
+    end
+    -- Armour varies per hit. Only the target's fixed reduction is portable.
+    local reduction=enemy:Sum("BASE",nil,"PhysicalDamageReduction")
+    if reduction~=0 or configured("enemyPhysicalReduction") then
+        values.reduction=math.max(-data.misc.NegArmourDmgBonusCap,math.min(data.misc.EnemyPhysicalDamageReductionCap,reduction))
+    end
+    local fire,cold,light=resistance(enemy,input,"Fire"),resistance(enemy,input,"Cold"),resistance(enemy,input,"Lightning")
+    if fire~=cold or fire~=light then
+        values.res=0
+        state.fireRes,state.coldRes,state.lightRes=fire,cold,light
+    elseif fire~=0 or configured("enemyFireResist") or configured("enemyColdResist") or configured("enemyLightningResist") then
+        values.res=fire
+    end
+    local chaos=resistance(enemy,input,"Chaos")
+    if chaos~=0 or configured("enemyChaosResist") then values.chaosRes=chaos end
+    return state
+end
+
 local function read(build,envOverride)
     local out={notes={},native=false,selected=false,found=false,bell=false,feeding=false,siege=false}
     local env=environment(build,envOverride)
@@ -286,7 +354,8 @@ local function read(build,envOverride)
     end
     if not out.found then note(out,"当前武器组未找到启用的召唤侍从。")
     elseif not out.whirlLv or not out.bellLv then note(out,"侍从组未读全旋风击、风雷钟，请核对技能。") end
-    note(out,"只读取可识别的常驻词缀及在场加成，侍从自穿装备和战斗条件需另行确认。")
+    if out.found and not out.native then out.combat=combat(env,out) end
+    note(out,"可同步敌方配置和召唤物猛攻。侍从是否在场、处于战旗范围或被圣焰羁绊请自行确认。")
     return out
 end
 return {read=read,native=native}

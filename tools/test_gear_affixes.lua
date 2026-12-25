@@ -1,6 +1,6 @@
 -- Exercise native crafting and the actual solver using an unowned test base.
 -- The two candidate rings are disposable and never enter the live item pool.
-return function(build,Affixes,Preview)
+return function(build,Affixes,Preview,expectedDamage)
     local scratch=Preview.build(build,{})
     local calc,before=scratch.calcsTab:GetMiscCalculator()
     local revision,slot=build.outputRevision,build.itemsTab.slots["Ring 1"].selItemId
@@ -44,7 +44,7 @@ return function(build,Affixes,Preview)
                 single[side][1]={modId=c.id,range=0.5}
                 single:Craft()
                 local one=measure(single)
-                assert(close(c.dps,pct(blankOutput.CombinedDPS,one.CombinedDPS)))
+                assert(close(c.dps,pct(expectedDamage(blankOutput,before),expectedDamage(one,before))))
                 assert(close(c.ehp,pct(blankOutput.TotalEHP,one.TotalEHP)))
                 assert(c.reason or (c.dps or 0)~=0 or (c.ehp or 0)~=0)
             end
@@ -58,7 +58,7 @@ return function(build,Affixes,Preview)
             assert(blank:GetModSpawnWeight(mod,tags)>0)
         end
         local combined=measure(new("Item"):Item(result.item.raw))
-        assert(close(result.dps,pct(before.CombinedDPS,combined.CombinedDPS)))
+        assert(close(result.dps,pct(expectedDamage(before,before),expectedDamage(combined,before))))
         assert(close(result.ehp,pct(before.TotalEHP,combined.TotalEHP)))
     end
     local r=assert(Affixes.suggest(scratch,entry,"damage",yieldProgress))

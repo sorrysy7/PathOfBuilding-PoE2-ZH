@@ -41,7 +41,36 @@ end
 -- the *candidate's* Knight, including the gems in the selected skill group.
 local combat={hits=true,spins=true,waves=true,uptime=true,ailments=true,weakness=true,haste=true,
     res=true,chaosRes=true,reduction=true,shock=true,near=true,link=true,isolated=true,
-    banner=true,intimidate=true,onslaught=true,levels=true}
+    banner=true,intimidate=true,onslaught=true,levels=true,rage=true,syncCombat=true}
+
+function Live.available(plan,key)
+    return not plan.x.syncCombat or not plan.combat or plan.combat[key]~=false
+end
+
+function Live.locked(plan,key)
+    return plan.manualCombat~=nil and plan.manualCombat[key]~=nil
+end
+
+-- Synchronisation is a temporary overlay. Save the requested manual state
+-- even for false/zero so removing an effect or switching back to an active
+-- weapon set restores the exact scenario the player had chosen.
+function Live.sync(plan,enabled)
+    local x,state=plan.x,plan.combat
+    for key,v in pairs(plan.manualCombat or {}) do x[key]=v end
+    plan.manualCombat=nil
+    x.fireRes,x.coldRes,x.lightRes=nil,nil,nil
+    x.syncCombat=not not (enabled and state)
+    if not x.syncCombat then return end
+    plan.manualCombat={}
+    local function apply(key,v)
+        plan.manualCombat[key]=x[key]
+        x[key]=v
+    end
+    for key,v in pairs(state.values) do apply(key,v) end
+    x.fireRes,x.coldRes,x.lightRes=state.fireRes,state.coldRes,state.lightRes
+    if not state.banner then apply("banner",false) end
+    if not state.link then apply("link",false) end
+end
 
 local function inputs(o)
     local x=Damage.owner(o)
@@ -53,12 +82,16 @@ local function inputs(o)
 end
 
 function Live.bind(plan,o,fresh)
+    fresh=fresh or plan.fresh
+    plan.fresh=nil
     local x=inputs(o)
     plan.origin=copyTable(x,true)
     plan.bellMissing=not o.bellLv
     if fresh then
         plan.adjust={}
+        plan.manualCombat=nil
         x.near=true
+        x.syncCombat=true
     else
         for key in pairs(combat) do x[key]=plan.x[key] end
         for key,v in pairs(plan.adjust or {}) do
@@ -76,6 +109,8 @@ function Live.bind(plan,o,fresh)
         end
     end
     plan.x,plan.source,plan.notes=x,"owner",o.notes
+    plan.combat=o.combat
+    Live.sync(plan,x.syncCombat)
 end
 
 function Live.capture(plan)

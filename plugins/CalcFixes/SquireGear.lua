@@ -5,7 +5,7 @@ local slots = {"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots
 local damage = {Physical="phys", Fire="fire", Cold="cold", Lightning="light", Chaos="chaos"}
 local fields = {
     BASE = {Str="str", Accuracy="accuracy", CritChance="critBase", CritMultiplier="critBonusBase",
-        DamageGainAsRandom="gain", PhysicalDamageGainAsRandom="gainPhysAsRandom"},
+        DamageGainAsRandom="gain", PhysicalDamageGainAsRandom="gainPhysAsRandom", MaximumRage="maxRageBonus"},
     INC = {Damage="inc", ElementalDamage="ele", Speed="speed", Str="strInc", Accuracy="accuracyInc",
         CritChance="critInc", CritMultiplier="critBonusInc"},
 }
@@ -69,6 +69,33 @@ local function ironWill(item)
     return false
 end
 
+-- 0.28 leaves Finality unparsed. CanGainRage also covers conditional sources
+-- with no reliable uptime. Only explicit, active on-hit wording enables the
+-- Squire's *own* stack setting. Do not infer either effect from the item name.
+local lineKinds = {"explicitModLines", "implicitModLines", "runeModLines", "enchantModLines"}
+local function combatEffects(out, item)
+    for _, kind in ipairs(lineKinds) do
+        for _, line in ipairs(item[kind] or {}) do
+            local text = line.line or ""
+            if not line.disabled and not line.bonded and text:find("Gain ", 1, true) == 1 then
+                local seconds, tail = text:match("^Gain Finality for ([%d.]+) seconds per Combo expended when using Skills(.*)$")
+                -- The two unparsed Duality lines sometimes share one entry.
+                if seconds and tail ~= "" and not tail:match("^%s+Gain [^%a]+ Guard for [%d.]+ seconds per Combo expended when using Skills$") then
+                    seconds = nil
+                end
+                if line.range and text:match("^Gain %(%d+%-%d+%) Rage on Melee Hit$") then
+                    text = itemLib.applyRange(text, line.range, line.valueScalar, line.corruptedRange)
+                end
+                local rage = text:match("^Gain (%d+) Rage on Melee Hit$")
+                if (seconds or rage) and item:CheckModLineVariant(line) then
+                    out.finalityPerCombo = math.max(out.finalityPerCombo, tonumber(seconds) or 0)
+                    out.rageOnHit = math.max(out.rageOnHit, tonumber(rage) or 0)
+                end
+            end
+        end
+    end
+end
+
 local function add(out, mod)
     local name, v = mod.name, mod.value
     local field = fields[mod.type] and fields[mod.type][name]
@@ -103,6 +130,7 @@ function Gear.read(items)
     local out = {
         aps=weapon.AttackRate or 0, crit=weapon.CritChance or 0, weaponType=weapon.type,
         iron=false, crown=false, maligaro=false, spell=0, melee=0, strike=0, bellLevel=0,
+        finalityPerCombo=0, rageOnHit=0,
     }
     local offType = off and data.weaponTypeInfo[off.type]
     if off and (off == first or (info and not info.oneHand) or
@@ -138,6 +166,7 @@ function Gear.read(items)
         if slot == "Weapon 2" then item = view(off, index) end
         if item and (slot == "Weapon 1" or slot == "Weapon 2" or item.type == slot) then
             if slot == "Body Armour" then out.iron = ironWill(item) end
+            combatEffects(out, item)
             local mods = item.modList or (item.slotModList and item.slotModList[index]) or {}
             for _, mod in ipairs(mods) do
                 local f, kw = mod.flags or 0, mod.keywordFlags or 0

@@ -1,7 +1,7 @@
 -- Headless regression. Pass a fresh Preview.build(build, {}) after both
 -- databases finish loading, and the bundled Rankings module. No player data
 -- or names are printed, and the fixture need not have any equipped items.
-return function(build, Rankings)
+return function(build, Rankings, expectedDamage)
     assert(not main.uniqueDB.loading and not main.rareDB.loading)
     local initial, raw = {}, {}
     for name,slot in pairs(build.itemsTab.slots) do initial[name] = slot.selItemId end
@@ -82,7 +82,7 @@ return function(build, Rankings)
             if mode=="damage" then assert(first==slot.bestDamage) else assert(first==slot.bestDefence) end
             if first then
                 local direct=calc({repSlotName=name,repItem=first.item},false)
-                assert(near(first.afterDps,direct.CombinedDPS) and near(first.afterEhp,direct.TotalEHP))
+                assert(near(first.afterDps,expectedDamage(direct,base)) and near(first.afterEhp,direct.TotalEHP))
                 assert(near(first.beforeHit,base.PhysicalMaximumHitTaken) and near(first.beforeBlock,base.BlockChance))
                 assert(near(first.afterHit,direct.PhysicalMaximumHitTaken) and near(first.afterBlock,direct.BlockChance))
             end

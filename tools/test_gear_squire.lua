@@ -60,6 +60,7 @@ assert(Engine.damage({CombinedDPS=123},{SquireActive=true})==nil)
 local manager=main.pluginManager
 assert(manager:open("squire-dps"))
 local panel=manager.byId["squire-dps"].instance
+if panel.popup.controls.pasteGear then panel.popup.controls.reset:Click() end
 panel.popup.controls.owner:Click()
 panel.popup.controls.page2:Click()
 panel.popup.controls.near.changeFunc(true)

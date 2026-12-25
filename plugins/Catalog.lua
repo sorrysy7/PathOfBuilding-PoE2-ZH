@@ -45,7 +45,7 @@ return {
     },
     {
         id = "character-sync",
-        version = "1.0.0",
+        version = "1.1.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/SyncMain",
@@ -53,13 +53,13 @@ return {
         autoStart = true,
         title = { "角色同步", "Character sync" },
         summary = {
-            "读取本地存档，识别角色链接。可只更新角色，保留配置和笔记。",
+            "同步角色及侍从装备，可保留配置、笔记和缺失的侍从配装。",
             "Read local saves and character links. Optionally keep your settings.",
         },
     },
     {
         id = "import-help",
-        version = "1.0.0",
+        version = "1.0.1",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/HelpMain",
@@ -86,7 +86,7 @@ return {
     },
     {
         id = "squire-dps",
-        version = "1.1.0",
+        version = "1.2.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/SquireMain",
@@ -94,7 +94,7 @@ return {
         autoStart = true,
         title = { "侍从装备与伤害", "Squire gear & damage" },
         summary = {
-            "[F6] 配置侍从，选择侍从主技能联动左栏、天赋和装备顾问。",
+            "[F6] 导入侍从装备，同步战斗配置，联动左栏、天赋和装备顾问。",
             "[F6] Squire gear and DPS in the sidebar, tree and Gear Advisor.",
         },
     },
