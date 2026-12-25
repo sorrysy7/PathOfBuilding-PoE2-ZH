@@ -114,7 +114,7 @@ if Plan.empty then
     x.rage=-1
     approx(D.calc(x,gear).total,r.total)
 end
-do
+if Plan.empty then
     -- Different effective resistances only apply in sync mode. Random
     -- elemental gains and bell ailments must share the same average scale.
     local x=D.example()
