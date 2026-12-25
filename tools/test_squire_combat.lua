@@ -154,7 +154,8 @@ local target=fixture(false,[[
 Live.bind(plan,target,true)
 local together=dps()
 Live.sync(plan,false)
-assert(math.abs(together/dps()-1.45*1.25)<1e-6)
+-- The native engine rounds damage components to integers before summing.
+assert(math.abs(together/dps()-1.45*1.25)<(Plan.action and 1e-4 or 1e-6))
 
 -- Exercise the actual F6 callbacks, including redisplay after switching
 -- modes. The example weapon must be chosen explicitly by the player.

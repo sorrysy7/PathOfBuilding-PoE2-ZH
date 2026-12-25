@@ -111,15 +111,27 @@ local function panel()
     return p
 end
 local ui=panel()
-assert(ui.result and ui.result.wl==21 and ui.result.bl==21)
+local engine=ui.result and ui.result.id
+if engine then
+    -- The staff contributes +5 melee and +1 strike via CalcSetup.
+    assert(ui.result.wl==27 and ui.result.bl==26)
+else assert(ui.result and ui.result.wl==21 and ui.result.bl==21) end
 assert(ui.plan.x.life==player.output.Life and ui.plan.x.heartDmg==7)
 assert(not ui.plan.x.near and not ui.plan.x.link and not ui.plan.x.banner and ui.plan.x.bell)
 -- Planted on the owner does not imply Squire in range. Toggle it on once.
 local D=LoadModule("Adapter/CalcFixes/SquireDamage")
 local inRange=copyTable(ui.plan.x)
 inRange.banner=true
-local gained=assert(D.calc(inRange,ui.gear))
-assert(gained.speed==ui.result.speed+30 and math.abs(gained.whirl/ui.result.whirl-1.3)<0.00001)
+if engine then
+    local plan=copyTable(ui.plan,true)
+    plan.x=inRange
+    local gained=assert(LoadModule("Adapter/CalcFixes/SquirePlan").evaluate(plan,ui.items))
+    -- Native integer rounding of individual damage types precedes crit.
+    assert(gained.turn<ui.result.turn and math.abs(gained.whirl/ui.result.whirl-1.3)<0.001)
+else
+    local gained=assert(D.calc(inRange,ui.gear))
+    assert(gained.speed==ui.result.speed+30 and math.abs(gained.whirl/ui.result.whirl-1.3)<0.00001)
+end
 ui.popup.controls.close:Click()
 assert(env==build.calcsTab.mainEnv and build.buildFlag==before.flag and player.output.Life==before.life)
 assert(player.mainSkill==before.main and #env.modDB.mods.MinionModifier==before.mods)

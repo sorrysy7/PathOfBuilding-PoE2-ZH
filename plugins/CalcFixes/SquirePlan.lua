@@ -3,7 +3,8 @@
 local Damage=LoadModule("Adapter/CalcFixes/SquireDamage")
 local Gear=LoadModule("Adapter/CalcFixes/SquireGear")
 local raws=LoadModule("Adapter/CalcFixes/SquireExample")
-local Plan={slots={"Weapon 1","Weapon 2","Helmet","Body Armour","Gloves","Boots"}}
+local Combat=LoadModule("Adapter/CalcFixes/SquireCombat")
+local Plan={action=Combat.choose,slots={"Weapon 1","Weapon 2","Helmet","Body Armour","Gloves","Boots"}}
 local section="SquirePlan"
 local examples={}
 local function example(slot)
@@ -32,14 +33,8 @@ end
 
 function Plan.accept(item,slot,main)
     if not item or not item.base then return false end
-    local info=data.weaponTypeInfo[item.type]
-    if slot=="Weapon 1" then
-        return info and info.melee and item.type~="Talisman" and item.type~="None"
-            and item.type~="Fishing Rod" and item.weaponData and item.weaponData[1]~=nil
-    elseif slot=="Weapon 2" then
-        if main and not (main.base.tags and main.base.tags.onehand) then return false end
-        return Gear.isShield(item) or item.type=="Focus" or (info and info.oneHand and Plan.accept(item,"Weapon 1"))
-    end
+    if slot=="Weapon 1" then return Gear.mainHand(item) end
+    if slot=="Weapon 2" then return Gear.offHand(item,main) end
     return (slot=="Helmet" or slot=="Body Armour" or slot=="Gloves" or slot=="Boots") and item.type==slot
 end
 
@@ -82,6 +77,11 @@ end
 
 function Plan.evaluate(plan,items)
     local gear=Gear.read(items)
+    if plan.build and plan.skills then
+        local r,why=Combat.run(plan,items,gear)
+        return r,gear,why
+    end
+    -- The standalone guide has no character or active socket group.
     return (Damage.calc(plan.x,gear)),gear
 end
 
@@ -90,6 +90,9 @@ end
 local function persist(build,plan)
     local a={version="1",source=plan.source}
     a.gearSource=plan.gearSource
+    a.extraActions=plan.extraActions and tostring(plan.extraActions) or nil
+    a.action=plan.action
+    a.actionPart=plan.action and plan.part and tostring(plan.part) or nil
     a.fresh=plan.fresh and "true" or nil
     -- Recompute combat overrides for each candidate. The file keeps the
     -- manual values, even if the current encounter temporarily hides them.
@@ -131,6 +134,13 @@ function Plan.load(build)
     end
     if not a or a.version~="1" then return end
     local plan=Plan.empty()
+    local extra=tonumber(a.extraActions) or 0
+    plan.extraActions=extra>=0 and extra<=5 and extra==math.floor(extra) and extra or 0
+    if type(a.action)=="string" and #a.action<=128 and a.action:match("^[%w_]+$") then
+        plan.action=a.action
+        local part=tonumber(a.actionPart) or 0
+        plan.part=part==math.floor(part) and part>=1 and part<=64 and part or nil
+    end
     plan.fresh=a.fresh=="true"
     if a.gearSource=="import" or a.gearSource=="kept" or a.gearSource=="paste" or a.gearSource=="manual" then plan.gearSource=a.gearSource end
     plan.source=a.source=="owner" and "owner" or "guide"
@@ -148,7 +158,10 @@ function Plan.load(build)
                 if n and math.abs(n)<=1000000 then plan.adjust[k]=n end
             end
         end
-        if type(v)=="boolean" then plan.x[k]=a[k]=="true"
+        if type(v)=="boolean" then
+            -- Older snapshots predate the target range toggle. Preserve
+            -- the melee assumption unless the user explicitly opted out.
+            if a[k]~=nil then plan.x[k]=a[k]=="true" end
         else plan.x[k]=Plan.number(k,a[k]) or 0 end
     end
     for i,slot in ipairs(Plan.slots) do

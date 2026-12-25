@@ -15,10 +15,15 @@ local function parse(text)
         local last=text:find("\nRarity: ",start,true)
         local raw=text:sub(start,last and last-1 or -1):gsub("%s+$","")
         if #raw>32768 or count==6 then return end
+        -- The website puts the rune marker only on the final line. Match
+        -- Item.lua's two-line rune data to avoid a stray explicit affix.
+        raw=raw:gsub("(\nGain %d+%% of Damage as Extra Damage of a random Element per)%s+(Rune Socketed in Equipped Items %(rune%))",
+            "%1 (rune)\n%2")
         local item=new("Item"):Item(raw)
         if not item or not item.base or item.id then return end
         item:BuildModList()
-        local slot=Plan.accept(item,"Weapon 1") and "Weapon 1"
+        -- Two one-handed weapons are ordered, including identical rolls.
+        local slot=not parsed["Weapon 1"] and Plan.accept(item,"Weapon 1") and "Weapon 1"
             or Plan.accept(item,"Weapon 2") and "Weapon 2" or item.type
         if parsed[slot] or not Plan.accept(item,slot) then return end
         parsed[slot]=item
@@ -28,10 +33,24 @@ local function parse(text)
     return parsed,count
 end
 
+local function sameItem(old,item)
+    if not (old and old.id) then return false end
+    local ok,copy=pcall(Equipment.clone,old)
+    return ok and copy and copy:BuildRaw()==item:BuildRaw()
+end
+
 function M.add(plan,tab,text)
     local ok,parsed,count=pcall(parse,text)
     if not ok or not parsed then return nil,"invalid" end
     local existing=Plan.items(plan,tab)
+    -- Separate clipboard copies fill the vacant off hand. Repeating an
+    -- already equipped copy is a no-op, even when both hands are full.
+    local single=count==1 and parsed["Weapon 1"]
+    local first,second=existing["Weapon 1"],existing["Weapon 2"]
+    if single and first and first.id and Plan.accept(single,"Weapon 2",first)
+            and not sameItem(first,single) and (not second or sameItem(second,single)) then
+        parsed["Weapon 1"],parsed["Weapon 2"]=nil,single
+    end
     local main=parsed["Weapon 1"] or (plan.refs["Weapon 1"]>0 and existing["Weapon 1"])
     if parsed["Weapon 2"] and not Plan.accept(parsed["Weapon 2"],"Weapon 2",main) then
         return nil,"offhand"
@@ -43,13 +62,7 @@ function M.add(plan,tab,text)
         local item=parsed[slot]
         if plan.refs[slot]==-1 then Plan.pick(plan,slot,0) end
         if item then
-            local old=existing[slot]
-            local same=false
-            if old and old.id then
-                local cloned,copy=pcall(Equipment.clone,old)
-                same=cloned and copy and copy:BuildRaw()==item:BuildRaw()
-            end
-            if not same then
+            if not sameItem(existing[slot],item) then
                 tab:AddItem(item,true)
                 Plan.pick(plan,slot,item.id,item)
                 changed=true

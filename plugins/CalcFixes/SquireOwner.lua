@@ -1,6 +1,7 @@
 -- Read one completed calculation, including an isolated calculator preview.
 -- Never build a new skill, change the selected weapon set or reuse another
 -- minion's calculated output.
+local Skills=LoadModule("Adapter/CalcFixes/SquireSkills")
 local function note(out,text)
     out.notes[#out.notes+1]=text
 end
@@ -83,7 +84,7 @@ local function static(mod)
     return true
 end
 local ownerStats={"MinionModifier","ExtraAura","StrengthAddedToCompanions","StrengthAddedToMinions",
-    "HalfStrengthAddedToMinions","Magnitude","AuraEffect"}
+    "HalfStrengthAddedToMinions","DexterityAddedToCompanions","DexterityAddedToMinions","Magnitude","AuraEffect"}
 local damageTypes={Phys="Physical",Fire="Fire",Cold="Cold",Light="Lightning",Chaos="Chaos"}
 
 local function modifiers(env,out,excluded)
@@ -161,13 +162,23 @@ local function modifiers(env,out,excluded)
     for _,key in ipairs({"Fire","Cold","Light"}) do
         out["physGain"..key]=minion:Sum("BASE",attack,"PhysicalDamageGainAs"..damageTypes[key])
     end
-    -- Mirror initMinion's three independent flags, with rounding for half STR.
-    local strength=env.player.output.Str or 0
-    local granted=0
-    if owner:Flag(summoner,"StrengthAddedToCompanions") then granted=granted+strength end
-    if owner:Flag(summoner,"StrengthAddedToMinions") then granted=granted+strength end
-    if owner:Flag(summoner,"HalfStrengthAddedToMinions") then granted=granted+math.floor(strength/2+0.5) end
-    if granted~=0 then out.str=granted end
+    -- Mirror initMinion's independent sharing flags. The Knight's INT has
+    -- no such flag. Only explicit flat minion modifiers can grant it here.
+    local function granted(stat,name)
+        local value=minion:Sum("BASE",nil,stat)
+        local own=env.player.output[stat] or 0
+        if name then
+            if owner:Flag(summoner,name.."AddedToCompanions") then value=value+own end
+            if owner:Flag(summoner,name.."AddedToMinions") then value=value+own end
+        end
+        if stat=="Str" and owner:Flag(summoner,"HalfStrengthAddedToMinions") then
+            value=value+math.floor(own/2+0.5)
+        end
+        if value~=0 then return value end
+    end
+    out.str=granted("Str","Strength")
+    out.dex=granted("Dex","Dexterity")
+    out.int=granted("Int")
     return owner
 end
 
@@ -187,21 +198,36 @@ local function squire(out,skill)
     out.found=true
     out.squireLv=effect.level
     local per=stats(effect).mercenary_companion_attributes_per_socketed_gem_of_attribute
-    out.gemStr=effect.quality or 0
-    for _,gem in ipairs(skill.socketGroup and skill.socketGroup.gemList or {}) do
-        local id=gem.skillId or gem.gemData and gem.gemData.grantedEffectId
-        if gem.enabled~=false and id~="SquireCompanionPlayer" then
-            if id=="WhirlingAssaultPlayer" then out.whirlLv=gem.level
-            elseif id=="TempestBellPlayer" then
-                out.bellLv=gem.level
+    local quality=effect.quality or 0
+    out.gemStr,out.gemDex,out.gemInt=quality,quality,quality
+    for index,gem in ipairs(skill.socketGroup and skill.socketGroup.gemList or {}) do
+        local entry=Skills.entry(gem,index)
+        if entry then
+            local list=entry.support and out.supports or out.skills
+            list[#list+1]=entry
+            if entry.unsupported then note(out,entry.name.." · "..entry.unsupported) end
+            if entry.id=="WhirlingAssaultPlayer" then out.whirlLv=entry.level
+            elseif entry.id=="TempestBellPlayer" then
+                out.bellLv=entry.level
                 out.quality=gem.quality
                 out.bell=true
-            elseif id=="SupportFeedingFrenzyPlayerTwo" then out.feeding=true
-            elseif id=="SupportVoranasSiege" then out.siege=true end
-            if per and (gem.reqStr or 0)>0 then
-                local dual=(gem.reqDex or 0)>0 or (gem.reqInt or 0)>0
-                out.gemStr=out.gemStr+per*(dual and 1 or 2)
-            end
+            elseif entry.support and not entry.unsupported and (stats(entry).gain_x_rage_on_melee_hit or 0)>0 then
+                -- All Rage tiers grant stacks. The native support adds
+                -- conditional attack speed only for the appropriate tier.
+                out.rageSupport=true
+            elseif entry.id=="SupportFeedingFrenzyPlayerTwo" then out.feeding=true
+            elseif entry.id=="SupportVoranasSiege" then out.siege=true end
+        end
+        if per and gem.enabled~=false and gem.skillId~="SquireCompanionPlayer" then
+            -- SkillsTab sets the equip requirements of supports to zero.
+            -- The gem definition retains their actual attribute colours.
+            local def=gem.gemData or gem
+            local str,dex,int=(def.reqStr or 0)>0,(def.reqDex or 0)>0,(def.reqInt or 0)>0
+            local count=(str and 1 or 0)+(dex and 1 or 0)+(int and 1 or 0)
+            local amount=per*(count==1 and 2 or 1)
+            if str then out.gemStr=out.gemStr+amount end
+            if dex then out.gemDex=out.gemDex+amount end
+            if int then out.gemInt=out.gemInt+amount end
         end
     end
 end
@@ -234,9 +260,9 @@ local function selected(env)
         local ge=activeEffect(skill,env)
         if ge and ge.id=="SquireCompanionPlayer" then
             if main and (skill==main or main.socketGroup and skill.socketGroup==main.socketGroup) then
-                local geMain=activeEffect(main,env)
-                local id=geMain and geMain.id
-                return skill,not not skill.minion,id=="SquireCompanionPlayer" or id=="WhirlingAssaultPlayer" or id=="TempestBellPlayer"
+                local id=activeEffect(main,env) and Skills.primaryId(main)
+                if id=="SquireCompanionPlayer" then return skill,not not skill.minion,true end
+                return skill,not not skill.minion,id~=nil,id
             end
             first=first or skill
             if skill.minion then hasNative=true end
@@ -286,6 +312,7 @@ local function combat(env,out)
     if env.mode_combat~=false and input.minionBuffOnslaught then values.onslaught=true end
     local enemy=env.enemyDB
     if not enemy or env.mode_effective==false then return state end
+    state.rare=enemy:GetCondition("RareOrUnique") or false
     if enemy:GetCondition("Isolated") then values.isolated=true end
     if enemy:GetCondition("Intimidated") or enemy:GetCondition("Party:Intimidated") then values.intimidate=true end
     if enemy:GetCondition("Shocked") then
@@ -319,15 +346,16 @@ local function combat(env,out)
 end
 
 local function read(build,envOverride)
-    local out={notes={},native=false,selected=false,found=false,bell=false,feeding=false,siege=false}
+    local out={notes={},skills={},supports={},native=false,selected=false,found=false,bell=false,feeding=false,siege=false,rageSupport=false}
+    out.build=build
     local env=environment(build,envOverride)
     local player=env and env.player
     if not (player and player.output and env.modDB and env.modDB.mods) then
         note(out,"请等当前角色完成计算后再读取。")
         return out
     end
-    local chosen,hasNative,isSelected=selected(env)
-    out.native,out.selected=hasNative,not not isSelected
+    local chosen,hasNative,isSelected,selectedId=selected(env)
+    out.native,out.selected,out.selectedId=hasNative,not not isSelected,selectedId
     if chosen then squire(out,chosen) end
     out.life=player.output.Life
     local owner=modifiers(env,out,equipment(player,out))
@@ -353,7 +381,7 @@ local function read(build,envOverride)
         end
     end
     if not out.found then note(out,"当前武器组未找到启用的召唤侍从。")
-    elseif not out.whirlLv or not out.bellLv then note(out,"侍从组未读全旋风击、风雷钟，请核对技能。") end
+    elseif #out.skills==0 then note(out,"侍从组未读到启用的主动技能。") end
     if out.found and not out.native then out.combat=combat(env,out) end
     note(out,"可同步敌方配置和召唤物猛攻。侍从是否在场、处于战旗范围或被圣焰羁绊请自行确认。")
     return out

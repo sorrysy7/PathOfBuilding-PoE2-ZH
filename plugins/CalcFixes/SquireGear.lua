@@ -4,9 +4,9 @@ local Gear = {}
 local slots = {"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots"}
 local damage = {Physical="phys", Fire="fire", Cold="cold", Lightning="light", Chaos="chaos"}
 local fields = {
-    BASE = {Str="str", Accuracy="accuracy", CritChance="critBase", CritMultiplier="critBonusBase",
+    BASE = {Str="str", Dex="dex", Int="int", Accuracy="accuracy", CritChance="critBase", CritMultiplier="critBonusBase",
         DamageGainAsRandom="gain", PhysicalDamageGainAsRandom="gainPhysAsRandom", MaximumRage="maxRageBonus"},
-    INC = {Damage="inc", ElementalDamage="ele", Speed="speed", Str="strInc", Accuracy="accuracyInc",
+    INC = {Damage="inc", ElementalDamage="ele", Speed="speed", Str="strInc", Dex="dexInc", Int="intInc", Accuracy="accuracyInc",
         CritChance="critInc", CritMultiplier="critBonusInc"},
 }
 for name, key in pairs(damage) do
@@ -30,7 +30,9 @@ end
 -- A conditional buff, enemy state or character stat cannot be inferred
 -- from these six items. Only accept conditions proven by the equipment and
 -- the two supported melee area hits (Whirling Assault and Tempest Bell).
+local attributes = {Str="str", Dex="dex", Int="int"}
 local function applies(mod, conditions, index)
+    local scale
     for _, tag in ipairs(mod) do
         if tag.neg then return false end
         if tag.type == "Condition" then
@@ -41,11 +43,17 @@ local function applies(mod, conditions, index)
                     and t ~= SkillType.Area then return false end
         elseif tag.type == "InSlot" or tag.type == "SlotNumber" then
             if tag.num ~= index then return false end
+        elseif tag.type == "PerStat" and attributes[tag.stat] then
+            -- Defer complete attribute steps to the damage calculation. Never
+            -- treat an unsupported cap, actor or compound step as a flat mod.
+            if scale or tag.actor or tag.statList or tag.limit or tag.limitVar or tag.base
+                    or tag.divVar or (tonumber(tag.div or 1) or 0) <= 0 then return false end
+            scale = tag
         else
             return false
         end
     end
-    return true
+    return true, scale
 end
 
 local function gemMatches(gem, property)
@@ -73,20 +81,28 @@ end
 -- with no reliable uptime. Only explicit, active on-hit wording enables the
 -- Squire's *own* stack setting. Do not infer either effect from the item name.
 local lineKinds = {"explicitModLines", "implicitModLines", "runeModLines", "enchantModLines"}
+local hitKinds={Hit=true,["Melee Hit"]=true,["Attack Hit"]=true,["Melee Weapon Hit"]=true}
+local function rageOnHit(text,line)
+    if not text:find(" Rage on ",1,true) then return end
+    if line.range and text:find("%(%d+%-%d+%)") then
+        text=itemLib.applyRange(text,line.range,line.valueScalar,line.corruptedRange)
+    end
+    -- Corrupted weapon implicits say "Grants 1 Rage on Hit". Reject
+    -- conditional suffixes even if ModParser exposes CanGainRage for them.
+    local verb,n,kind=text:match("^(%a+) (%d+) Rage on (.+)$")
+    if (verb=="Gain" or verb=="Grants") and hitKinds[kind] then return tonumber(n) end
+end
 local function combatEffects(out, item)
     for _, kind in ipairs(lineKinds) do
         for _, line in ipairs(item[kind] or {}) do
             local text = line.line or ""
-            if not line.disabled and not line.bonded and text:find("Gain ", 1, true) == 1 then
+            if not line.disabled and not line.bonded then
                 local seconds, tail = text:match("^Gain Finality for ([%d.]+) seconds per Combo expended when using Skills(.*)$")
                 -- The two unparsed Duality lines sometimes share one entry.
                 if seconds and tail ~= "" and not tail:match("^%s+Gain [^%a]+ Guard for [%d.]+ seconds per Combo expended when using Skills$") then
                     seconds = nil
                 end
-                if line.range and text:match("^Gain %(%d+%-%d+%) Rage on Melee Hit$") then
-                    text = itemLib.applyRange(text, line.range, line.valueScalar, line.corruptedRange)
-                end
-                local rage = text:match("^Gain (%d+) Rage on Melee Hit$")
+                local rage = rageOnHit(text,line)
                 if (seconds or rage) and item:CheckModLineVariant(line) then
                     out.finalityPerCombo = math.max(out.finalityPerCombo, tonumber(seconds) or 0)
                     out.rageOnHit = math.max(out.rageOnHit, tonumber(rage) or 0)
@@ -96,11 +112,61 @@ local function combatEffects(out, item)
     end
 end
 
-local function add(out, mod)
+-- Count only actual Runes in the Squire's equipment. Empty sockets, Soul
+-- Cores, Idols and unidentified augments do not grant this multiplier.
+local function runeEffects(out, item)
+    if not item.runes or (item.itemSocketCount or 0) == 0 then return end
+    local broad, specific = item:GetSocketedAugmentTypes()
+    for i = 1, item.itemSocketCount do
+        local rune = data.itemMods.Runes[item.runes[i]]
+        local entry = rune and (rune[specific] or rune[broad])
+        if entry and entry.type == "Rune" then out.runes = out.runes + 1 end
+    end
+    -- 0.28 exports this modifier on two lines. Only handle the unparsed
+    -- version, so a complete native modifier cannot become a second gain.
+    local lines = item.runeModLines or {}
+    for i, line in ipairs(lines) do
+        if line.extra and not line.disabled and not line.bonded and item:CheckModLineVariant(line) then
+            local text, tail = line.line or "", lines[i+1]
+            if tail and not tail.disabled and not tail.bonded and tail.line == "Rune Socketed in Equipped Items"
+                    and item:CheckModLineVariant(tail) then text = text.." "..tail.line end
+            local gain = text:match("^Gain (%d+)%% of Damage as Extra Damage of a random Element per Rune Socketed in Equipped Items$")
+            if gain then out.runeGain = out.runeGain + tonumber(gain) * (line.displayValueScalar or 1) end
+        end
+    end
+end
+
+local function addStep(out, scale, key, value)
+    local stat, div = attributes[scale.stat], tonumber(scale.div or 1)
+    -- Minimum and maximum damage arrive as separate mods. Store one
+    -- average per step without rounding the average hit.
+    for _, row in ipairs(out.perStat) do
+        if row.stat == stat and row.div == div and row.key == key then
+            row.value = row.value + value
+            return
+        end
+    end
+    table.insert(out.perStat, {stat=stat, div=div, key=key, value=value})
+end
+
+local function add(out, mod, scale, overrides)
     local name, v = mod.name, mod.value
     local field = fields[mod.type] and fields[mod.type][name]
-    if field and type(v) == "number" then
+    local flat = mod.type == "BASE" and damage[name:match("^(%a+)Min$") or name:match("^(%a+)Max$")]
+    if scale then
+        if type(v) == "number" and (field == "inc" or field == "speed" or flat) then
+            addStep(out, scale, field or flat, flat and v / 2 or v)
+        end
+    elseif field and type(v) == "number" then
         out[field] = out[field] + v
+    elseif name == "EnemyModifier" and mod.type == "LIST" then
+        local enemy = v.mod
+        local tag = enemy and enemy[1]
+        if enemy and enemy.type == "OVERRIDE" and enemy.value == 0 and not enemy[2]
+                and tag and tag.type == "ActorCondition" and tag.actor == "enemy"
+                and tag.var == "EnemyInPresence" and not tag.neg then
+            overrides[enemy.name] = true
+        end
     elseif name == "GemProperty" and mod.type == "LIST" and v.key == "level" then
         local attack = gemMatches(data.gems["Metadata/Items/Gems/SkillGemWhirlingAssault"], v)
         local bell = gemMatches(data.gems["Metadata/Items/Gems/SkillGemTempestBell"], v)
@@ -110,14 +176,32 @@ local function add(out, mod)
         out.crown = true
     elseif name == "CritMultiplier" and mod.type == "OVERRIDE" and v == 250 then
         out.maligaro = true
-    elseif mod.type == "BASE" and type(v) == "number" then
-        local key = damage[name:match("^(%a+)Min$") or name:match("^(%a+)Max$")]
-        if key then out[key] = out[key] + v / 2 end
+    elseif flat and type(v) == "number" then
+        out[flat] = out[flat] + v / 2
     end
 end
 
 function Gear.isShield(item)
     return item and item.base and item.base.tags and item.base.tags.shield
+end
+
+-- Use the same slot rules during import, item previews and calculations.
+-- A Knight's Giant's Blood cannot grant extra weapon slots to the Squire.
+function Gear.weaponType(kind)
+    local info=data.weaponTypeInfo[kind]
+    return info and info.melee and kind~="Talisman" and kind~="None" and kind~="Fishing Rod"
+end
+
+function Gear.mainHand(item)
+    return item and item.base and Gear.weaponType(item.type) and item.weaponData and item.weaponData[1]~=nil
+end
+
+function Gear.offHand(item,main)
+    if not (item and item.base) or item==main then return false end
+    if main and not (main.base and main.base.tags and main.base.tags.onehand) then return false end
+    -- ItemsTab:IsItemValidForSlot treats spears as main hand only.
+    return Gear.isShield(item) or item.type=="Focus" or (Gear.mainHand(item) and item.type~="Spear"
+        and data.weaponTypeInfo[item.type].oneHand and item.base.tags and item.base.tags.one_hand_weapon)
 end
 
 function Gear.read(items)
@@ -130,11 +214,9 @@ function Gear.read(items)
     local out = {
         aps=weapon.AttackRate or 0, crit=weapon.CritChance or 0, weaponType=weapon.type,
         iron=false, crown=false, maligaro=false, spell=0, melee=0, strike=0, bellLevel=0,
-        finalityPerCombo=0, rageOnHit=0,
+        finalityPerCombo=0, rageOnHit=0, perStat={}, runes=0, runeGain=0, noEleRes=false,
     }
-    local offType = off and data.weaponTypeInfo[off.type]
-    if off and (off == first or (info and not info.oneHand) or
-            not (Gear.isShield(off) or off.type == "Focus" or offType and offType.oneHand)) then
+    if off and not Gear.offHand(off,first) then
         off, out.offhandIgnored = nil, true
     end
     for _, names in pairs(fields) do
@@ -167,17 +249,21 @@ function Gear.read(items)
         if item and (slot == "Weapon 1" or slot == "Weapon 2" or item.type == slot) then
             if slot == "Body Armour" then out.iron = ironWill(item) end
             combatEffects(out, item)
+            runeEffects(out, item)
+            local overrides = {}
             local mods = item.modList or (item.slotModList and item.slotModList[index]) or {}
             for _, mod in ipairs(mods) do
                 local f, kw = mod.flags or 0, mod.keywordFlags or 0
-                if applies(mod, conditions, index) then
+                local appliesHere, scale = applies(mod, conditions, index)
+                if appliesHere then
                     if AND64(flags, f) == f and MatchKeywordFlags(keywords, kw) then
-                        add(out, mod)
-                    elseif mod.name == "Damage" and mod.type == "INC" and f == ModFlag.Spell and kw == 0 then
+                        add(out, mod, scale, overrides)
+                    elseif not scale and mod.name == "Damage" and mod.type == "INC" and f == ModFlag.Spell and kw == 0 then
                         out.spell = out.spell + mod.value
                     end
                 end
             end
+            if overrides.FireResist and overrides.ColdResist and overrides.LightningResist then out.noEleRes = true end
         end
     end
     -- Extra percentage points above the normal 100% critical damage bonus.

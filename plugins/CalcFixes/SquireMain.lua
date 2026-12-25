@@ -3,10 +3,11 @@ local Damage=LoadModule("Adapter/CalcFixes/SquireDamage")
 local PasteGear=LoadModule("Adapter/CalcFixes/SquirePaste")
 local Owner=LoadModule("Adapter/CalcFixes/SquireOwner")
 local Live=LoadModule("Adapter/CalcFixes/SquireLive")
+local Skills=LoadModule("Adapter/CalcFixes/SquireSkills")
 local Equipment=LoadModule("Adapter/GearAdvisor/Equipment")
 local P={id="squire-dps"}
 local function L(zh,en) return ZhCN.active and zh or en end
-local function title() return L("骑士   /   侍从装备与伤害","Knight   /   Squire gear and damage") end
+local function title() return L("侍从 2.0   /   装备与伤害","Knight   /   Squire gear and damage") end
 local gold,mint,amber="^xE5C484","^x86DEC0","^xFFB271"
 local tl={"TOPLEFT",nil,"TOPLEFT"}
 local fmt=string.format
@@ -111,16 +112,17 @@ local battleFields={
     {"rage","侍从怒气层数","Squire Rage"},
 }
 local toggles={
-    {"near","在场范围内","In presence"},{"link","圣焰羁绊","Fire link"},{"bell","使用风雷钟","Use bell"},
+    {"near","侍从在骑士范围内","Near Knight"},{"link","圣焰羁绊","Fire link"},{"bell","使用风雷钟","Use bell"},
     {"feeding","狂噬 II","Feeding II"},{"giant","巨型化","Gigantic"},{"siege","沃拉娜的围城","Vorana"},
     {"isolated","目标孤立","Isolated"},{"banner","战旗范围内","Banner"},{"intimidate","威吓","Intimidated"},
-    {"onslaught","猛攻","Onslaught"},{"levels","计入装备技能等级（待验证）","Count gear levels (uncertain)"},
+    {"onslaught","猛攻","Onslaught"},{"levels","装备技能等级","Gear levels"},
+    {"enemyNear","敌人在侍从范围内","Enemy near Squire"},
 }
 
 local function refresh(self,b)
     local items,missing=Plan.items(self.plan,b.itemsTab)
     self.items,self.missing=items,missing
-    self.result,self.gear=Plan.evaluate(self.plan,items)
+    self.result,self.gear,self.reason=Plan.evaluate(self.plan,items)
 end
 
 local function nativeNotice(self)
@@ -140,7 +142,7 @@ function P:open()
     end
     refresh(self,b)
     self.baseline=self.baseline or (self.result and self.result.total)
-    if self.items["Weapon 1"] and self.plan.x.whirlLv<1 then
+    if self.items["Weapon 1"] and self.plan.skills and #self.plan.skills==0 and self.plan.x.whirlLv<1 then
         self:show(b,2,L("未读到旋风击，请在同组加入宝石，或手填实际等级。","Add Assault in this group or enter its level."))
     else self:show(b,1) end
 end
@@ -148,6 +150,9 @@ end
 function P:show(b,page,message)
     local plan,tab=self.plan,b.itemsTab
     local x=plan.x
+    local native=plan.build~=nil
+    local selected=native and Plan.action(plan,self.items)
+    local general=native and selected and selected.id~="WhirlingAssaultPlayer"
     local c,invalid={},{}
     local function close() self.app:ClosePopup() end
     local function redraw(n,msg)
@@ -164,7 +169,7 @@ function P:show(b,page,message)
     local function edit(fields)
         for i,row in ipairs(fields) do
             local key=row[1]
-            local xx,yy=20+((i-1)%2)*244,92+math.floor((i-1)/2)*(fields==battleFields and 28 or 32)
+            local xx,yy=20+((i-1)%2)*244,92+math.floor((i-1)/2)*(page==2 and 28 or 32)
             c[key.."Label"]=label(xx,yy+3,L(row[2],row[3]),15)
             local separate=key=="res" and x.fireRes~=nil
             local value=separate and L("分项","Split") or tostring(x[key])
@@ -193,13 +198,13 @@ function P:show(b,page,message)
         local o=Owner.read(b)
         if o.native then return nativeNotice(self) end
         if not o.found then return self.app:OpenMessagePopup(title(),L("当前武器组未找到召唤侍从。可先使用攻略示例。","No Squire in this set. You can try the example.")) end
-        if not o.whirlLv then
+        if #o.skills==0 then
             o.whirlLv=0
             message=L("未读到旋风击，请先在战斗条件填写等级。","Enter the missing Assault level in Combat.")
         end
         Live.bind(plan,o,true)
         plan.x.near=false
-        if o.whirlLv==0 then redraw(2,message)
+        if #o.skills==0 then redraw(2,message)
         else redraw(3,L("请核对加成，战斗增益需重新勾选。","Check the values and enable combat buffs.")) end
     end)
     c.owner.tooltipText=L("保留侍从装备，重置手动修正和战斗条件。应用后骑士加成自动更新。","Refresh bonuses and conditions. Keeps Squire gear.")
@@ -217,8 +222,10 @@ function P:show(b,page,message)
     c.apply=btn(582,492,148,L("应用到此流派","Apply to build"),function()
         Live.capture(plan)
         Plan.save(b,plan)
-        local msg=self.result and L("已应用。选择侍从主技能查看左栏和装备顾问，保存流派以保留方案。","Applied. Save your build to keep the plan.")
-            or L("配装已应用。两项技能需要近战长杖，暂不显示秒伤。","Loadout applied. DPS requires a quarterstaff.")
+        local active=self.result and plan.origin and (b.calcsTab.mainOutput.SquireActive or Live.focus(b))
+        local msg=active and L("已应用。左栏、天赋和装备顾问将显示侍从秒伤。请保存流派。","Applied to Squire. Save the build to keep this loadout.")
+            or self.result and L("已保存试算。当前武器组未找到召唤侍从，左栏保持原样。","Plan saved. No Squire in this set, sidebar unchanged.")
+            or L("已保存配装，技能或武器尚未匹配，暂不显示秒伤。","Saved. Check the attack and its weapon requirements.")
         redraw(page,msg)
     end)
     local guideOnly=plan.source=="guide" and b.calcsTab.mainOutput.SquireActive
@@ -228,9 +235,9 @@ function P:show(b,page,message)
     end
     c.apply.enabled=function()
         return not guideOnly and not next(invalid) and not self.missing and
-            (self.result~=nil or real and not example and (not self.items["Weapon 1"] or not Damage.weaponFits(self.gear.weaponType)))
+            (self.result~=nil or real and not example)
     end
-    c.apply.tooltipText=L("选择侍从主技能后，左栏、天赋和装备顾问跟随本方案。骑士装备不变。","Select Squire for sidebar, tree and advisor estimates. Keeps Knight gear.")
+    c.apply.tooltipText=L("有可用的侍从方案时，切换主技能显示侍从秒伤。骑士装备不变。","Show Squire as the main skill if available. Does not change Knight gear.")
     c.close=btn(738,492,94,L("关闭","Close"),close)
     c.notice=label(20,461,function()
         if next(invalid) then return amber..L("请输入有效数值，次数和等级需为整数。","Check inputs. Levels and hit counts must be integers.") end
@@ -238,6 +245,7 @@ function P:show(b,page,message)
         if guideOnly then return amber..L("正在查看攻略示例。先点「读取当前骑士」再应用。","Guide only. Read Knight before applying.") end
         if message then return mint..message end
         if not next(self.items) then return amber..L("尚无侍从装备。可从物品列表选择，或粘贴英文物品文本。","No gear yet. Select build items or paste English item text.") end
+        if self.reason then return amber..self.reason end
         if example then return amber..L("含攻略示例装备。请核对金色部位后再应用。","Includes example gear. Check gold slots before applying.") end
         return "^8"..L("应用后联动左栏、天赋和装备顾问。粘贴的物品会保留在列表中，关闭只放弃试穿。","Apply to update comparisons. Closing discards the preview but keeps added items.")
     end,15)
@@ -245,9 +253,34 @@ function P:show(b,page,message)
         self:slots(b,c,redraw)
     elseif page==2 then
         c.help=label(20,65,gold..L("按单个目标填写，震波数会按触发间隔限制。","Single target. Bell cooldown limits waves."),15)
-        edit(battleFields)
-        c.rage.enabled=(self.gear.rageOnHit or 0)>0
-        c.rage.tooltipText=L("填侍从平均怒气层数（0 至 30）。须装备近战命中获得怒气词缀，按实际上限计算。","Average stacks, 0–30. Requires Rage on melee hit. Capped by Squire gear.")
+        if general then
+            c.help=label(20,65,gold..L("仅试算所选技能段，按原版攻速和冷却计算。","One action at native speed and cooldown."),15)
+            local fields={}
+            for i=7,#battleFields do
+                if battleFields[i][1]~="ailments" then fields[#fields+1]=battleFields[i] end
+            end
+            edit(fields)
+            local list={{value=0,label=L("只使用当前技能","This action only")}}
+            local seen={[selected.id]=true}
+            for _,e in ipairs(plan.skills) do
+                if not seen[e.id] and Skills.fits(e,self.items) then
+                    seen[e.id]=true
+                    list[#list+1]={value=#list,label=fmt(L("另用 %d 种攻击","%d more attacks"),#list)}
+                end
+            end
+            c.recentLabel=label(20,220,L("近 8 秒使用技能","Last 8 seconds"),15)
+            c.recent=new("DropDownControl"):DropDownControl(tl,{167,217,232,23},list,function(_,entry)
+                plan.extraActions=entry.value
+                refresh(self,b)
+            end)
+            c.recent.selIndex=math.min(#list,(plan.extraActions or 0)+1)
+            c.recent.enabled=#list>1
+            c.recentNote=label(20,253,"^8"..L("只改变侍从的多技能加成。其他攻击的伤害和耗时不计入。","Changes the Squire bonus only. No extra damage or time."),14)
+        else
+            edit(battleFields)
+        end
+        c.rage.enabled=Damage.rageAvailable(x,self.gear)
+        c.rage.tooltipText=L("填侍从自己的平均怒气（0 至 30）。需命中得怒或怒气辅助。仅怒气 III 未满怒时加攻速。","Squire stacks, 0–30. Requires Rage on hit or Rage support. Only Rage III adds speed below maximum.")
         c.syncCombat=new("CheckBoxControl"):CheckBoxControl(tl,{264,289,19},L("同步战斗配置","Sync configuration"),function(on)
             Live.sync(plan,on)
             redraw(2)
@@ -259,9 +292,14 @@ function P:show(b,page,message)
         if x.fireRes~=nil then
             help=fmt(L("同步抗性   火 %g%%   冰 %g%%   雷 %g%%   /   范围与羁绊须确认","Synced res  Fire %g%%   Cold %g%%   Lightning %g%%"),x.fireRes,x.coldRes,x.lightRes)
         elseif not c.rage.enabled then
-            help=L("灰色数值随配置更新。填写怒气需装备近战命中获得怒气词缀。","Config applies. Rage requires a Rage on melee hit modifier.")
+            help=L("灰色数值随配置更新。填写怒气需命中得怒或怒气辅助。","Config applies. Requires Rage on hit or Rage support.")
         end
-        c.syncNote=label(20,435,"^8"..(x.syncCombat and help or L("当前使用手动战斗条件。","Using manual conditions.")),13)
+        c.syncNote=label(20,435,function()
+            if self.gear.noEleRes and x.enemyNear then
+                return gold..L("胸甲生效，目标火、冰、雷抗按 0% 计算。上方保留原值。","Chest active. Fire, cold and lightning resists treated as 0%.")
+            end
+            return "^8"..(x.syncCombat and help or L("当前使用手动战斗条件。","Using manual conditions."))
+        end,13)
         for i,row in ipairs(toggles) do
             local key=row[1]
             local xx,yy=20+((i-1)%3)*162,320+math.floor((i-1)/3)*28
@@ -273,18 +311,30 @@ function P:show(b,page,message)
             c[key]=cb
         end
         c.isolated.enabled=function() return x.siege and not Live.locked(plan,"isolated") end
+        c.enemyNear.shown=self.gear.noEleRes
+        c.enemyNear.tooltipText=L("敌人在侍从的在场范围内时，胸甲令其元素抗性为零，混沌抗性不变。与骑士范围分开判断。","The Squire's chest sets nearby enemies' elemental resistances to zero. Chaos is unaffected.")
+        c.near.tooltipText=L("仅控制骑士施加给附近侍从的加成。","Applies the Knight's presence bonuses to the Squire.")
         c.banner.tooltipText=L("同步时需启用战旗并在配置中插旗。勾选表示侍从在旗帜范围内。","Enable and plant the banner in Config, then confirm Squire is in range.")
         c.link.tooltipText=L("同步时需启用圣焰羁绊。只在羁绊对象是侍从时勾选。","Requires the link skill when synced. Check only if the Squire is linked.")
         c.isolated.tooltipText=L("目标周围 6 米内没有其他同阵营单位。围城只在孤立时生效。","Vorana requires no other allies of the target within 6 metres.")
         c.uptime.tooltipText=L("0 至 100。按贴身攻击时间估算，扣除走位、追击和停顿。","0-100. Discount travel, repositioning and AI downtime.")
-        c.spins.tooltipText=L("填写 1 至 20 次。终局期间无法积累连击，按落钟消耗和有效命中自动补足整轮。","Up to 20. Adds spins if the bell needs more combo.")
-        c.hits.tooltipText=L("一次完整旋风击命中同一目标的次数，1 至 30。打钟不产生连击。","1-30 hits on the enemy per full use. Hitting the bell grants no combo.")
-        c.levels.tooltipText=L("按技能标签推算，长杖的打击等级只加给旋风击。","By tags. Strike levels affect Whirling Assault alone.")
-        c.waves.tooltipText=L("每轮一口钟，0 至 10 次。按钟已受击次数估计品质加成。","0-10 hits on one bell. Quality uses preceding hits.")
+        if native then
+            c.levels.state=true
+            c.levels.enabled=false
+            c.levels.tooltipText=L("腐化等级与装备加级由原版计算。","Native gear and corruption levels.")
+        end
+        if general then
+            c.bell.shown=false
+        else
+            c.spins.tooltipText=L("填写 1 至 20 次。终局期间无法积累连击，按落钟消耗和有效命中自动补足整轮。","Up to 20. Adds spins if the bell needs more combo.")
+            c.hits.tooltipText=L("一次完整旋风击命中同一目标的次数，1 至 30。打钟不产生连击。","1-30 hits on the enemy per full use. Hitting the bell grants no combo.")
+            if not native then c.levels.tooltipText=L("仅用于攻略示例。","Guide example only.") end
+            c.waves.tooltipText=L("每轮一口钟，0 至 10 次。按钟已受击次数估计品质加成。","0-10 hits on one bell. Quality uses preceding hits.")
+        end
     elseif page==3 then
         c.help=label(20,65,gold..L("骑士联动时按差值保留手动修正。","Base excludes per-life and proximity bonuses."),15)
         edit(ownerFields)
-        c.gemStr.tooltipText=L("示例未计辅助的力量贡献。若确认单力量辅助生效，可填 50。","Example excludes support requirements. Enter 50 if a pure STR support counts.")
+        c.gemStr.tooltipText=L("自动统计同组启用的宝石。纯力量每颗 50，双属性含力量每颗 25，无需重复填写。","Enabled socketed gems are counted automatically. Pure STR gives 50, mixed STR gives 25.")
         c.ownerNote=label(20,419,"^8"..L("战旗按攻击总增和攻速提高等值估算。","Banner assumes equal more damage and increased speed."),14)
         c.owner.tooltipText=plan.notes and ZhCN.active and table.concat(plan.notes,"\n") or c.owner.tooltipText
     else
@@ -337,10 +387,10 @@ function P:slots(b,c,redraw)
                 local proposed=copyTable(items,true)
                 proposed[slot]=entry.item
                 if i==1 and entry.item and not entry.item.base.tags.onehand then proposed["Weapon 2"]=nil end
-                local r=Plan.evaluate(plan,proposed)
+                local r,_,why=Plan.evaluate(plan,proposed)
                 tip:AddSeparator(14)
                 if not r then
-                    tip:AddLine(16,amber..L("这两项技能需要长杖。","Quarterstaff required."))
+                    tip:AddLine(16,amber..(why or L("请检查技能和武器。","Check skill and weapon.")))
                 elseif self.result then
                     local diff=r.total-self.result.total
                     tip:AddLine(16,(diff>=0 and mint or amber)..L("侍从秒伤变化  ","Squire DPS change  ")..fmt("%+.0f",diff))
@@ -380,13 +430,52 @@ function P:slots(b,c,redraw)
         redraw()
     end)
     c.explain=label(282,385,"^8"..L("金色为示例，编号为流派物品。","Gold = sample. # = item."),13)
-    c.advice=label(20,421,"^8"..L("在 poe.ninja 的 Squire 区复制物品，粘贴后应用。两项技能需长杖。","Copy from poe.ninja Squire, paste and apply. Use a quarterstaff."),14)
+    if not plan.skills or #plan.skills==0 then
+        c.advice=label(20,421,"^8"..L("在召唤侍从组中添加攻击宝石，或在战斗条件中手动试算旋风击。","Socket an attack in Summon Squire, or try Assault in Combat."),14)
+        return
+    end
+    local auto=Plan.action(plan,items)
+    local list={{label=L("自动","Auto")..(auto and not plan.action and " · "..tr(auto.name) or "")}}
+    local sel=1
+    for _,entry in ipairs(plan.skills) do
+        local ok=Skills.fits(entry,items)
+        local suffix=entry.id=="WhirlingAssaultPlayer" and plan.x.bell and L(" + 风雷钟"," + Bell") or ""
+        list[#list+1]={label=(ok and "" or amber)..tr(entry.name)..suffix,id=entry.id}
+        if entry.id==plan.action then sel=#list end
+    end
+    if plan.action and sel==1 then
+        list[#list+1]={label=amber..L("原技能未启用","Unavailable"),id=plan.action}
+        sel=#list
+    end
+    c.actionLabel=label(20,421,L("主攻","Attack"))
+    c.action=new("DropDownControl"):DropDownControl(tl,{80,416,228,26},list,function(_,entry)
+        plan.action,plan.part,plan.extraActions=entry.id,nil,0
+        redraw()
+    end)
+    c.action.selIndex=sel
+    c.action.enableDroppedWidth=true
+    c.action.tooltipText=L("自动跟随主技能。选择指定宝石后固定试算，橙色表示不满足条件。","Auto follows the main skill. Select to pin an attack. Orange indicates a restriction.")
+    if auto then
+        local parts={}
+        for i,part in ipairs(auto.grantedEffect.statSets) do
+            parts[i]={value=i,label=Skills.partName(part.label or auto.name)}
+        end
+        c.part=new("DropDownControl"):DropDownControl(tl,{316,416,168,26},parts,function(_,entry)
+            plan.action,plan.part=auto.id,entry.value
+            redraw()
+        end)
+        c.part.selIndex=math.min(#parts,plan.part or self.result and self.result.part or 1)
+        c.part.enabled=#parts>1 and auto.id~="TempestBellPlayer"
+        c.part.enableDroppedWidth=true
+        c.part.tooltipText=L("切换原版技能段时会固定此技能。不同段不直接相加。","Selecting a part pins the attack. Other parts are not added.")
+    end
 end
 
 function P:summary(c,stat,invalid)
     c.total=label(512,68,function()
         if next(invalid) then return amber..L("请检查输入","Check inputs") end
-        if not Damage.weaponFits(self.gear.weaponType) then return amber..L("需要装备近战长杖","Equip a quarterstaff") end
+        if self.reason then return amber..L("暂无法估算","No estimate") end
+        if not self.plan.build and not Damage.weaponFits(self.gear.weaponType) then return amber..L("需要装备近战长杖","Equip a quarterstaff") end
         if not self.result then return amber..L("请核对技能等级和攻速","Check levels and speed") end
         return mint..num(self.result.total)..L("  秒伤","  DPS")
     end,25)
@@ -395,7 +484,35 @@ function P:summary(c,stat,invalid)
         local pct=100*(r.total/self.baseline-1)
         return "^8"..L("基准  ","Base  ")..num(self.baseline).."    "..(pct<0 and amber or mint)..fmt("%+.1f%%",pct)
     end)
-    c.damage=label(512,142,gold..L("单体击中  /  每秒贡献","Hits  /  DPS contribution"))
+    stat("attributes",122,function(r)
+        return fmt(L("侍从    力量 %d    敏捷 %d    智慧 %d","Squire    STR %d    DEX %d    INT %d"),r.str,r.dex,r.int)
+    end,14)
+    if self.plan.build and not self.result then
+        c.why=label(512,138,amber..(self.reason or L("检查技能和武器","Check gear and skills")),14)
+        c.next=label(512,188,"^8"..L("在技能页确认宝石已放入召唤侍从。","Check your Summon Squire sockets."),14)
+        c.more=label(512,214,"^8"..L("在左下角选择匹配的攻击和技能段。","Select an attack and part below."),14)
+        return
+    end
+    if self.result and self.result.hitDPS then
+        stat("damage",151,function(r) return gold..tr(r.name)..fmt(L("   %d 级  /  单项","   Lv %d  /  one action"),r.level) end)
+        stat("partName",177,function(r) return Skills.partName(r.partName or r.name) end)
+        stat("dps1",209,function(r) return L("击中秒伤     ","Hit DPS     ")..num(r.hitDPS) end)
+        stat("dps2",235,function(r) return L("持续秒伤     ","DoT DPS     ")..num(r.dotDPS) end)
+        stat("avg",269,function(r) return L("单次动作均伤    ","Average per use    ")..num(r.burst) end)
+        stat("time",295,function(r) return fmt(L("动作间隔 %.3f 秒   /   输出 %d%%","%.3fs per use   /   uptime %d%%"),r.time,self.plan.x.uptime) end)
+        stat("critical",321,function(r) return fmt(L("暴击率 %.2f%%    暴击倍率 %.2f","Crit %.2f%%   Multiplier %.2f"),r.crit,1+r.bonus/100) end)
+        stat("used",347,function(r) return fmt(L("近 8 秒使用 %d 种技能    怒气 %d","%d recent skills   Rage %d"),r.used,r.rage) end)
+        local warning=L("单项估算，未合并其他技能或触发。","One action. No other skills or triggers.")
+        if data.skills[self.result.id].skillTypes[SkillType.CreatesShades] then
+            warning=L("仅计当前段，未合并暗影追击伤害。","Shade follow-up attacks excluded.")
+        elseif self.result.id=="SunderPlayer" and self.result.part==2 then
+            warning=L("冲击波需其他敌人触发，单体看主波。","Shockwaves need other enemies.")
+        end
+        c.caveat=label(512,391,amber..warning,14)
+        c.scope=label(512,418,"^8"..L("在计算明细中核对辅助和估算范围。","See Details for supports and coverage."),14)
+        return
+    end
+    c.damage=label(512,145,gold..L("单体击中  /  每秒贡献","Hits  /  DPS contribution"))
     local fields={{"whirlDPS","旋风击","Whirling Assault"},{"impactDPS","落钟冲击","Impact"},{"waveDPS","风雷钟震波","Shockwaves"}}
     for i,row in ipairs(fields) do
         local y=144+29*i
@@ -431,6 +548,35 @@ function P:details(c)
         c.help=label(20,80,amber..L("请检查侍从主手与战斗条件。","Check weapon and combat settings."))
         return
     end
+    if r.id then
+        local active={}
+        for _,id in ipairs(r.supports) do active[id]=true end
+        local rows={
+            gold..tr(r.name)..fmt(L("   %d 级  /  %s","   Lv %d  /  %s"),r.level,Skills.partName(r.partName or r.name)),
+            fmt(L("力量 %d    敏捷 %d    智慧 %d    符文 %d 枚","STR %d   DEX %d   INT %d   Runes %d"),r.str,r.dex,r.int,g.runes),
+            fmt(L("额外随机元素 +%g%%    羁绊火焰均值 %.1f","Extra random element +%g%%   Link fire %.1f"),r.runeGain,r.link),
+            r.rotation and fmt(L("旋风击 %s    落钟 %s    震波 %s","Assault %s   Impact %s   Wave %s"),num(r.whirl),num(r.impact),num(r.wave))
+                or fmt(L("平均每击 %s    每次动作 %g 击    间隔 %.3f 秒","Hit %s    Hits per use %g    Time %.3fs"),num(r.avg),r.hits,r.time),
+            gold..L("主攻辅助与召唤加成","Attack supports and summoning bonuses"),
+        }
+        for _,s in ipairs(self.plan.supports) do
+            local applies=active[s.id]
+            local summon=s.id=="SupportFeedingFrenzyPlayerTwo" and x.feeding
+            local ok=Skills.proxyAllows(s,Plan.action(self.plan,self.items))
+            local state=summon and mint..L("召唤加成","Summon") or applies and mint..L("原版已接入","Native support")
+                or not ok and amber..L("限制侍从使用","Proxy excluded") or "^8"..L("未用于该动作","Not applied")
+            rows[#rows+1]=tr(s.name).."    "..state
+        end
+        if #self.plan.supports==0 then rows[#rows+1]="^8"..L("未插入辅助宝石。","No socketed supports.") end
+        rows[#rows+1]=gold..L("估算范围","Coverage")
+        rows[#rows+1]=r.rotation and fmt(L("旋风击 %.3f 秒   落钟 %.3f 秒   终局 %.2f 秒","Assault %.3fs   Bell %.3fs   Finality %.2fs"),r.turn,r.drop,r.finality)
+            or L("只算当前段，假设满足施放条件。未推断侍从的技能顺序。","One part, assuming usable. No AI rotation assumed.")
+        rows[#rows+1]="^8"..(r.rotation and L("只计直接击中。震波次数按连击、间隔和持续时间限制。","Direct hits only. Waves limited by combo and time.")
+            or L("持续伤害取原版值。未合并其他段、分身和装备触发技能。","Native DoT. Other parts, clones and triggers excluded."))
+        rows[#rows+1]="^8"..L("宝石腐化和装备加级由原版处理。条件效果按配置估算。","Native gem and gear levels. Conditional effects use Config.")
+        for i,s in ipairs(rows) do c["detail"..i]=label(20,40+i*29,s,15) end
+        return
+    end
     local rows={
         gold..L("属性与装备","Stats and equipment"),
         fmt(L("力量 %d    钢铁意志转攻击 +%d%%    暴伤加成 %.1f%%","STR %d    Iron Will to attacks +%d%%   Crit bonus %.1f%%"),r.str,r.iron,r.bonus),
@@ -445,8 +591,17 @@ function P:details(c)
             or "^8"..L("连击不足自动增加旋风击次数。假设落钟命中目标。","Adds full spins for combo. Assumes the impact hits."),
         "^8"..L("只计一口钟。按有效震波前已受击次数估算品质。","One bell. Quality uses previous hits."),
         "^8"..L("未计触发词缀、异常持续伤害及其他伙伴的伤害。","No triggered mods, damage over time or other allies."),
-        "^8"..L("装备等级和辅助宝石的额外力量请按实测调整。","Check gear levels and extra STR from supports."),
+        "^8"..L("启用的同组宝石自动贡献属性，腐化等级只计一次。","Gem attributes and corruptions are included once."),
     }
+    if next(r.scaled) or g.noEleRes or r.runeGain>0 then
+        rows[1]=gold..fmt(L("侍从    力量 %d    敏捷 %d    智慧 %d","Squire    STR %d    DEX %d    INT %d"),r.str,r.dex,r.int)
+        rows[2]=fmt(L("按属性加成    伤害 +%g%%    攻速 +%g%%    闪电均值 +%g","From stats    Damage +%g%%    Speed +%g%%    Lightning +%g"),r.scaled.inc or 0,r.scaled.speed or 0,r.scaled.light or 0)
+        rows[3]=fmt(L("增伤合计 %g%%    符文 %d 枚    按符文额外元素 +%g%%","Damage +%g%%    %d runes    Random gain +%g%%"),r.inc,g.runes,r.runeGain)
+        rows[11]=r.noEleRes and gold..L("目标在侍从范围内，胸甲令火、冰、雷抗归零。","Chest sets nearby targets' elemental resists to 0%.")
+            or "^8"..L("沿用战斗条件中的目标抗性。","Using the configured target resistances.")
+        rows[12]=fmt(L("宝石提供    力量 +%g    敏捷 +%g    智慧 +%g","Gems    STR +%g    DEX +%g    INT +%g"),x.gemStr,x.gemDex,x.gemInt)
+        rows[13]=fmt(L("怒气 III 攻速 +%g%%    当前怒气 %d / %d    不计分身","Rage III speed +%g%%    Rage %d/%d    No clones"),r.rageSpeed,r.rage,r.maxRage)
+    end
     for i,s in ipairs(rows) do c["detail"..i]=label(20,40+i*29,s,15) end
 end
 return P

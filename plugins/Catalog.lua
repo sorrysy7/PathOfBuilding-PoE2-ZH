@@ -86,7 +86,7 @@ return {
     },
     {
         id = "squire-dps",
-        version = "1.2.0",
+        version = "2.0.0",
         api = 1,
         engines = { ["0.28.0"] = true },
         module = "Adapter/CalcFixes/SquireMain",
@@ -94,8 +94,8 @@ return {
         autoStart = true,
         title = { "侍从装备与伤害", "Squire gear & damage" },
         summary = {
-            "[F6] 导入侍从装备，同步战斗配置，联动左栏、天赋和装备顾问。",
-            "[F6] Squire gear and DPS in the sidebar, tree and Gear Advisor.",
+            "[F6] 按实装与技能调用原版计算，联动左栏、天赋和装备顾问。",
+            "[F6] Native skill calculations for Squire gear, tree and Gear Advisor comparisons.",
         },
     },
 }

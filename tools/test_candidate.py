@@ -1,8 +1,8 @@
 """Install an approved local builder into a disposable Mac or Windows environment and run parity.
 
 Offline checks can use --app /path/PoB2-ZH.app --headless-src /path/upstream/src.
-Only use a trusted app built locally. No release candidate code is fetched from
-the upstream monitor, and the only build consumed is the synthetic Lua fixture.
+Only use a trusted app built locally. By default all builds are synthetic.
+Optional XML fixtures are read locally and never sent to the upstream monitor.
 """
 import argparse
 import base64
@@ -22,6 +22,11 @@ from zipfile import ZipFile
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 COMMIT = "3d6df1a6600976d50131baa5698e606f31e51db5"
+SQUIRE_TESTS = {
+    "SQUIRE_INPUTS": "SquireSkills",
+    "SQUIRE_ENGINE": "SquireEngine",
+    "SQUIRE_ACTIONS": "SquireCombat",
+}
 STUBS = {
     "HeadlessWrapper.lua": "c23402983ee99e683108f3da7182a67837fd76bf3594ae5cb91906ce691e16ad",
     "_SimpleGraphic.def.lua": "2466cf30b4ebd7633a499374aacba812dc8093c679c6158e47fa8e023e5957fe",
@@ -154,7 +159,9 @@ def plugin_snapshot(runtime, profile, package=None):
                 POB2_TEST_MAGEBLOOD="1" if "Adapter/CalcFixes/Mageblood" in files else "0",
                 POB2_TEST_REGALIA="1" if "Adapter/CalcFixes/CraftRegalia" in files else "0",
                 POB2_TEST_CRAFT="1" if "Adapter/CalcFixes/CraftMain" in files else "0",
-                POB2_TEST_SYNC="1" if "Adapter/CalcFixes/SyncMain" in files else "0")
+                POB2_TEST_SYNC="1" if "Adapter/CalcFixes/SyncMain" in files else "0",
+                **{"POB2_TEST_" + key: "1" if "Adapter/CalcFixes/" + name in files else "0"
+                   for key, name in SQUIRE_TESTS.items()})
 
 
 def main():
@@ -162,6 +169,8 @@ def main():
     parser.add_argument("--app", type=Path, help="使用本地已构建的可信 Mac 应用或 Windows 目录")
     parser.add_argument("--headless-src", type=Path, help="读取指定上游 src 的固定测试文件")
     parser.add_argument("--fixture", type=Path, help="可选的本机 XML，只读测试，不上传或输出角色数据")
+    parser.add_argument("--squire-profiles", type=Path, nargs=3, metavar=("双锤XML", "千力长杖XML", "物理长杖XML"),
+                        help="额外验证三份本机侍从实装，按顺序提供 XML，仅打印计算指标")
     parser.add_argument("--plugin-package", type=Path, help="对旧启动器验证本地已签名的插件更新包")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pob2-candidate-") as root:
@@ -204,6 +213,13 @@ def main():
             mode = "localized" if phase == "updated" else phase
             if phase == "updated":
                 env.update(plugin_snapshot(tmp/mode, profile, args.plugin_package))
+                if args.squire_profiles:
+                    require(env["POB2_TEST_SQUIRE_ACTIONS"] == "1", "实装回归需要侍从 2.0 插件")
+                    # Lua on Windows may not understand the original UTF-8 filenames.
+                    for i, src in enumerate(args.squire_profiles, 1):
+                        dest = profile / f"squire-{i}.xml"
+                        dest.write_bytes(src.read_bytes())
+                        env[f"POB2_SQUIRE_PROFILE_{i}"] = dest.as_posix()
                 if not args.app:
                     require(env["POB2_TEST_CRAFT"] == "1", "候选安装器缺少涂油与增幅器")
             boot = {}
@@ -241,6 +257,12 @@ def main():
                 if env["POB2_TEST_SQUIRE_IMPORT"] == "1":
                     for key in ("SQUIRE_IMPORT", "SQUIRE_COMBAT", "SQUIRE_PASTE"):
                         require(key+"\t" in result.stdout, "未完成侍从装备导入和战斗条件回归 " + key)
+                for key in SQUIRE_TESTS:
+                    if env["POB2_TEST_" + key] == "1":
+                        require(key+"\t" in result.stdout, "未完成侍从 2.0 回归 " + key)
+                if args.squire_profiles:
+                    for i in range(1, 4):
+                        require(f"SQUIRE_PROFILE\t{i}\t" in result.stdout, f"未完成侍从实装回归 {i}")
                 if env["POB2_TEST_SYNC"] == "1":
                     require("LOCAL_SYNC\t" in result.stdout and "SYNC_HELP\t" in result.stdout,
                             "未完成本地存档、角色同步和导入帮助回归")
@@ -249,7 +271,8 @@ def main():
                 if line.startswith(("SCAN\t", "FIXES\t", "GAINS\t", "TREE\t", "BRIDGE\t", "HIDDEN\t", "SETS\t",
                                     "MIRROR_WORDS\t", "IMPORT\t", "LOCAL_SYNC\t", "SYNC_HELP\t", "ANOINT\t", "AUGMENTS\t", "CRAFT_PANEL\t",
                                     "MAGEBLOOD\t", "SQUIRE_LIVE\t", "GEAR\tSquire",
-                                    "SQUIRE_IMPORT\t", "SQUIRE_COMBAT\t", "SQUIRE_PASTE\t",
+                                    "SQUIRE_IMPORT\t", "SQUIRE_COMBAT\t", "SQUIRE_PASTE\t", "SQUIRE_ATTRIBUTES\t",
+                                    "SQUIRE_INPUTS\t", "SQUIRE_ENGINE\t", "SQUIRE_ACTIONS\t", "SQUIRE_PROFILE\t",
                                     "REGALIA\t", "REGALIA_VARIANTS\t", "CORRUPT_SOCKETS\t", "SQUIRE\t", "SQUIRE_OWNER\t", "SQUIRE_GEAR\t")):
                     print(line)
             if mode == "localized":

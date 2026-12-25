@@ -300,9 +300,27 @@ if mode == "localized" and tools then
                 run(tools.."/test_squire_combat.lua")(load,output)
                 run(tools.."/test_squire_paste.lua")(load,output)
                 run(tools.."/test_squire_import.lua")(load,output,switch)
+                if LoadModule("Adapter/CalcFixes/SquireDamage").rageAvailable then
+                    run(tools.."/test_squire_attributes.lua")(load,output)
+                end
             end
         end
         check("Squire equipment, owner and rotation")
+    end
+    -- Only the updated snapshot declares these modules. Older installers
+    -- must still pass their own regression suite before a plugin upgrade.
+    for _, name in ipairs({"inputs", "engine", "actions"}) do
+        if getenv("POB2_TEST_SQUIRE_"..name:upper())=="1" then
+            load(sample)
+            run(tools.."/test_squire_"..name..".lua")(load,output,switch,xml,profile,open,read)
+            check("Squire "..name)
+        end
+    end
+    if getenv("POB2_SQUIRE_PROFILE_1") then
+        local paths={}
+        for i=1,3 do paths[i]=assert(getenv("POB2_SQUIRE_PROFILE_"..i)) end
+        run(tools.."/test_squire_profiles.lua")(load,output,switch,xml,profile,open,read,paths)
+        check("Squire loadouts")
     end
     output("PASS", "plugin manager, item comparison, planning, unchanged build")
 end

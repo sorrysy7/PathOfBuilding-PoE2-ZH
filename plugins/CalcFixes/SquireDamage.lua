@@ -21,7 +21,8 @@ function M.example()
         near=true, link=true, isolated=false, banner=false, intimidate=false, onslaught=false,
         weakness=0, haste=0, shock=0, res=0, chaosRes=0, reduction=0,
         levels=false, bell=true, hits=6, spins=1, waves=3, uptime=100, ailments=0,
-        rage=0, syncCombat=false,
+        dex=0, int=0, gemDex=0, gemInt=0, rageSupport=false,
+        rage=0, syncCombat=false, enemyNear=true,
     }
 end
 
@@ -30,7 +31,7 @@ function M.owner(o)
     for k,v in pairs(x) do
         if type(v)==type(o[k]) then x[k]=o[k]
         elseif k~="squireLv" and k~="whirlLv" and k~="bellLv" and k~="hits" and k~="spins"
-            and k~="waves" and k~="uptime" and k~="bell" then
+            and k~="waves" and k~="uptime" and k~="bell" and k~="enemyNear" then
             if type(v)=="boolean" then x[k]=false else x[k]=0 end
         end
     end
@@ -42,6 +43,28 @@ local function stat(set,key)
 end
 
 local function ratio(x) return max(0,1+x/100) end
+
+-- Match CalcPerform.calculateAttributes: round the final attributes first,
+-- then count full brackets for each modifier independently. The equipment
+-- view is reusable across different Knight, gem and combat previews.
+local function attributes(x,g,base)
+    local function total(key,gem)
+        local flat=base+(x[key] or 0)+(x[gem] or 0)+(g[key] or 0)
+        return max(0,floor(flat*max(0,100+(g[key.."Inc"] or 0))/100+0.5))
+    end
+    local attrs={str=total("str","gemStr"),dex=total("dex","gemDex"),int=total("int","gemInt")}
+    local scaled={}
+    for _,mod in ipairs(g.perStat or {}) do
+        local steps=floor(attrs[mod.stat]/mod.div)
+        scaled[mod.key]=(scaled[mod.key] or 0)+steps*mod.value
+    end
+    return attrs,scaled
+end
+
+function M.rageAvailable(x,g)
+    return (g.rageOnHit or 0)>0 or x.rageSupport==true
+end
+
 -- The engine now distinguishes spell staves from melee quarterstaves.
 -- Follow the two native skills instead of treating all staves as melee.
 function M.weaponFits(kind,skills)
@@ -66,12 +89,20 @@ function M.calc(x,g,skills)
     local bell,impact,wave=unpack(be.statSets)
     local combo=stat(bell,"active_skill_required_number_of_combo_stacks")
     if x.hits<1 or x.spins<1 then return nil,"hits" end
-    local str=floor((s[1]+x.str+x.gemStr+gear("str"))*ratio(gear("strInc")))
+    local attrs,scaled=attributes(x,g,s[1])
+    local str=attrs.str
     local iron=g.crown and g.iron and floor(str/2) or 0
     local steps=floor(x.life/100)
-    local inc=x.inc+steps*x.heartDmg+near("nearInc")+gear("inc")+iron+(g.crown and gear("spell") or 0)
+    local inc=x.inc+steps*x.heartDmg+near("nearInc")+gear("inc")+iron+(g.crown and gear("spell") or 0)+(scaled.inc or 0)
     local banner=x.banner and x.bannerPct or 0
-    local speed=x.speed+near("nearSpeed")+gear("speed")+banner+(x.onslaught and 20 or 0)+x.haste
+    -- One stack setting for the Squire, even with two sources of Rage.
+    -- Rage III grants attack speed only while below the maximum.
+    local canGainRage=M.rageAvailable(x,g)
+    local maxRage=max(0,min(30,30+gear("maxRageBonus")))
+    local rage=canGainRage and min(maxRage,max(0,floor(tonumber(x.rage) or 0))) or 0
+    local support=x.rageSupport and skills.SupportRagePlayerThree
+    local rageSpeed=support and rage<maxRage and stat(support.statSets[1],"support_rage_attack_speed_+%_while_not_at_maximum_rage") or 0
+    local speed=x.speed+near("nearSpeed")+gear("speed")+banner+(x.onslaught and 20 or 0)+x.haste+(scaled.speed or 0)+rageSpeed
     if speed<=-100 then return nil,"speed" end
     local turn=(1/g.aps+w.additionalAttackTime)/ratio(speed)
     local drop=x.bell and 1/(g.aps*ratio(b.attackSpeedMultiplier)*ratio(speed)) or 0
@@ -102,25 +133,20 @@ function M.calc(x,g,skills)
     local critAvg=1+chance*bonus/10000
     local used=1+(x.bell and period<=8 and 1 or 0)
     local perSkill=stat(sq.statSets[1],"dynamic_minion_skills_used_in_8_seconds_damage_+%_final")
-    -- A melee hit affix permits Rage but guarantees no specific coverage.
-    -- Use only the configured Squire stacks, once per attack, never the
-    -- Knight's stacks or one damage multiplier per Rage source.
-    local canGainRage=gear("rageOnHit")>0
-    local maxRage=max(0,min(30,30+gear("maxRageBonus")))
-    local rage=canGainRage and min(maxRage,max(0,floor(tonumber(x.rage) or 0))) or 0
     local more=ratio(used*perSkill)*(x.giant and 1.2 or 1)*(x.feeding and 1.35 or 1)
         *(x.siege and x.isolated and 1.25 or 1)*ratio(banner)*ratio(rage)
     local taken=ratio(x.shock+(x.intimidate and 10 or 0))
     local link=x.link and x.linkFire+x.linkPct*x.life/100 or 0
     local function flatDamage(key,kind)
-        return gear(key)+(x["flat"..kind] or 0)+near("near"..kind)
+        return gear(key)+(scaled[key] or 0)+(x["flat"..kind] or 0)+near("near"..kind)
     end
     local flat={phys=flatDamage("phys","Phys"),fire=flatDamage("fire","Fire")+link,
         cold=flatDamage("cold","Cold"),light=flatDamage("light","Light"),chaos=flatDamage("chaos","Chaos")}
     local base=flat.phys+flat.fire+flat.cold+flat.light+flat.chaos
     -- Gains use the same unscaled base, never other gains. The random element
     -- contributes ONCE. Grouping elemental resistances assumes equal resists.
-    local random=(gear("gain")+near("nearGain"))/3
+    local runeGain=gear("runeGain")*gear("runes")
+    local random=(gear("gain")+near("nearGain")+runeGain)/3
     local function extra(key)
         return gear("gain"..key)+(x["gain"..key] or 0)+near("nearGain"..key)
     end
@@ -129,10 +155,14 @@ function M.calc(x,g,skills)
     local fromPhys={fire=x.physGainFire or 0,cold=x.physGainCold or 0,light=x.physGainLight or 0}
     local typed={phys=(x.physInc or 0)+near("nearPhysInc"),chaos=(x.chaosInc or 0)+near("nearChaosInc")}
     local elemental=gear("ele")+(x.eleInc or 0)+near("nearEleInc")
+    -- The chest affects enemies near its wearer, independent of the
+    -- Knight's presence buffs. Do not write to enemyDB or the saved resists.
+    local noEleRes=g.noEleRes and x.enemyNear
     local sum,eleScale=0,0
     for _,k in ipairs({"phys","fire","cold","light","chaos"}) do
         local elem=k~="phys" and k~="chaos"
         local res=elem and ((x.syncCombat and x[k.."Res"]) or x.res) or (k=="phys" and x.reduction or x.chaosRes)
+        if elem and noEleRes then res=0 end
         local scale=ratio(inc+gear(k.."Inc")+(elem and elemental or typed[k]))*ratio(-res)
         local added=elem and flat.phys*(gear("gainPhysAsRandom")/3+fromPhys[k])/100
             or k=="chaos" and (flat.fire+flat.cold+flat.light)*(x.elemGainChaos or 0)/100 or 0
@@ -153,6 +183,7 @@ function M.calc(x,g,skills)
     return {total=a+d+t,whirlDPS=a,impactDPS=d,waveDPS=t,whirl=whirl,impact=slam,wave=shock,
         wl=wl,bl=bl,crit=chance,bonus=bonus,str=str,iron=iron,inc=inc,speed=speed,steps=steps,base=base,
         turn=turn,drop=drop,time=period,spins=spins,waves=waves,cap=cap,more=more,used=used,link=link,
+        dex=attrs.dex,int=attrs.int,scaled=scaled,runeGain=runeGain,noEleRes=noEleRes,rageSpeed=rageSpeed,
         finality=finality,rage=rage,canGainRage=canGainRage,maxRage=maxRage}
 end
 return M

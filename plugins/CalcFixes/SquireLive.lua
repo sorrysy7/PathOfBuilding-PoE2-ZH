@@ -2,6 +2,7 @@
 -- Nothing is added to the game's own DPS, item sets or minion actors.
 local Plan=LoadModule("Adapter/CalcFixes/SquirePlan")
 local Damage=LoadModule("Adapter/CalcFixes/SquireDamage")
+local Skills=LoadModule("Adapter/CalcFixes/SquireSkills")
 local Owner=LoadModule("Adapter/CalcFixes/SquireOwner")
 local Live={}
 local function L(zh,en) return ZhCN.active and zh or en end
@@ -37,11 +38,41 @@ function Live.resolve(build)
     end
 end
 
+-- Shared by explicit F6 Apply and the importer. A local save reopened
+-- with a different main skill must retain that choice.
+function Live.focus(build,requireAttack)
+    if Owner.native(build) then return end
+    Live.resolve(build)
+    local set=build.itemsTab.activeItemSet.weaponSet
+    local best,score
+    for index,group in ipairs(build.skillsTab.socketGroupList) do
+        if group.enabled~=false and group["set"..set]~=false
+                and not (group["set"..set]==nil and group.usingSkillSet and group.usingSkillSet~=set) then
+            local squire,attack
+            for _,gem in ipairs(group.gemList or {}) do
+                if gem.enabled~=false then
+                    local id=gem.skillId or gem.gemData and gem.gemData.grantedEffectId
+                    if id=="SquireCompanionPlayer" then squire=true end
+                    local e=Skills.entry(gem)
+                    if e and not e.support and not e.unsupported then attack=true end
+                end
+            end
+            local value=(attack and 2 or 0)+(build.mainSocketGroup==index and 1 or 0)
+            if squire and (attack or not requireAttack) and (not best or value>score) then best,score=index,value end
+        end
+    end
+    if best then
+        build.mainSocketGroup=best
+        build.buildFlag=true
+        return true
+    end
+end
+
 -- Only these settings belong to the encounter. Everything else starts from
 -- the *candidate's* Knight, including the gems in the selected skill group.
 local combat={hits=true,spins=true,waves=true,uptime=true,ailments=true,weakness=true,haste=true,
     res=true,chaosRes=true,reduction=true,shock=true,near=true,link=true,isolated=true,
-    banner=true,intimidate=true,onslaught=true,levels=true,rage=true,syncCombat=true}
+    banner=true,intimidate=true,onslaught=true,levels=true,rage=true,syncCombat=true,enemyNear=true}
 
 function Live.available(plan,key)
     return not plan.x.syncCombat or not plan.combat or plan.combat[key]~=false
@@ -109,6 +140,9 @@ function Live.bind(plan,o,fresh)
         end
     end
     plan.x,plan.source,plan.notes=x,"owner",o.notes
+    plan.build,plan.skills,plan.supports=o.build,o.skills,o.supports
+    plan.selectedId=o.selectedId
+    if fresh then plan.action,plan.part,plan.extraActions=nil,nil,0 end
     plan.combat=o.combat
     Live.sync(plan,x.syncCombat)
 end
@@ -130,12 +164,19 @@ function Live.capture(plan)
     plan.adjust=adjust
 end
 
-local ids={SquireCompanionPlayer=true,WhirlingAssaultPlayer=true,TempestBellPlayer=true}
 function Live.calculate(env)
+    if not env.build or env.build.zhSquireActor then return end
     local player=env.player
     local skill=player and player.mainSkill
     local effect=skill and skill.activeEffect
-    if not (effect and effect.grantedEffect and ids[effect.grantedEffect.id] and player.output and env.build) then return end
+    if not (effect and effect.grantedEffect and player.output) then return end
+    if effect.grantedEffect.id~="SquireCompanionPlayer" then
+        local found
+        for _,gem in ipairs(skill.socketGroup and skill.socketGroup.gemList or {}) do
+            if gem.skillId=="SquireCompanionPlayer" then found=true break end
+        end
+        if not found then return end
+    end
     local build=env.build.zhSquireSource or env.build
     local o=Owner.read(build,env)
     if o.native or not o.selected then return end
@@ -143,28 +184,27 @@ function Live.calculate(env)
     out.SquireActive=true
     local plan=Plan.load(build)
     if not plan or not build.itemsTab then
-        out.SquireNote=L("按 F6 配装并应用","F6: apply a loadout")
+        out.SquireNote=L("缺侍从装备 · F6 粘贴并应用","F6: apply a loadout")
         return
     end
     Live.bind(plan,o,false)
-    if plan.x.whirlLv<1 then
-        out.SquireNote=L("F6 补旋风击等级","F6: set Assault level")
-        return
-    end
     local items,missing=Plan.items(plan,build.itemsTab)
     if missing then
         out.SquireNote=L("F6 重选缺失装备","F6: replace missing gear")
         return
     end
-    if not items["Weapon 1"] or not Damage.weaponFits(items["Weapon 1"].type) then
-        out.SquireNote=L("F6 装备近战长杖","F6: equip quarterstaff")
-        return
-    end
-    local result=Plan.evaluate(plan,items)
+    local result,_,why=Plan.evaluate(plan,items)
     if not result then
-        out.SquireNote=L("F6 核对等级及攻速","F6: check levels and speed")
+        out.SquireNote="F6 · "..(why or L("检查侍从技能","Check skills"))
         return
     end
+    out.SquireSkillId=result.id
+    out.SquireStr=result.str
+    out.SquireRotation=result.rotation
+    out.SquireHitDPS=result.hitDPS
+    out.SquireDotDPS=result.dotDPS
+    out.SquireActionName=result.name
+    out.SquireActionPart=result.partName
     out.SquireDPS=result.total
     out.SquireWhirlDPS=result.whirlDPS
     out.SquireImpactDPS=result.impactDPS
@@ -182,12 +222,24 @@ function Live.stats(build,stats,out,other)
     if not other then
         local list=build.controls.statBox.list
         local header=out.SquireNote or (out.SquireExample and L("含示例装备 · F6 修改","Example gear · F6") or L("单体估算 · F6 配装","Single target · F6"))
+        if out.SquireActionName and not out.SquireRotation and not out.SquireExample then
+            local name=ZhCN.active and ZhCN.translate(out.SquireActionName) or out.SquireActionName
+            local part=out.SquireActionPart
+            if part and part~=out.SquireActionName and ZhCN.active then
+                local text=Skills.partName(part)
+                if #text<=15 then name=name.." · "..text end
+            end
+            header=name..L(" · 单项估算 · F6"," · one action · F6")
+        end
         table.insert(list,{height=18,align="CENTER_X",x=140,"^xE5C484"..header})
     end
     if out.SquireDPS and (not other or other.SquireDPS) then
         rows[1]={stat="SquireDPS",label=L("侍从秒伤（估）","Squire DPS (est.)"),fmt=".1f",
             color="^x86DEC0",compPercent=true,condFunc=function() return true end}
-        if not other then
+        if not other and out.SquireHitDPS then
+            rows[2]={stat="SquireHitDPS",label=L("击中秒伤","Hit DPS"),fmt=".1f"}
+            rows[3]={stat="SquireDotDPS",label=L("持续秒伤","DoT DPS"),fmt=".1f"}
+        elseif not other then
             rows[2]={stat="SquireWhirlDPS",label=L("旋风击","Whirling Assault"),fmt=".1f"}
             rows[3]={stat="SquireImpactDPS",label=L("落钟冲击","Bell impact"),fmt=".1f"}
             rows[4]={stat="SquireWaveDPS",label=L("风雷钟震波","Bell waves"),fmt=".1f"}

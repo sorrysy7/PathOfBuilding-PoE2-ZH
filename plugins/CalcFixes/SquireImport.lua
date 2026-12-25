@@ -25,42 +25,26 @@ local function choice(build)
     return found
 end
 
-local function focus(build)
-    if not enabled() or Owner.native(build) then return end
-    Live.resolve(build)
-    local set=build.itemsTab.activeItemSet.weaponSet
-    local best,score
-    for index,group in ipairs(build.skillsTab.socketGroupList) do
-        if group.enabled~=false and group["set"..set]~=false then
-            local squire,attack
-            for _,gem in ipairs(group.gemList or {}) do
-                if gem.enabled~=false then
-                    local id=gem.skillId or gem.gemData and gem.gemData.grantedEffectId
-                    if id=="SquireCompanionPlayer" then squire=true end
-                    if id=="WhirlingAssaultPlayer" then attack=true end
-                end
-            end
-            local value=(attack and 2 or 0)+(build.mainSocketGroup==index and 1 or 0)
-            if squire and (not best or value>score) then best,score=index,value end
-        end
-    end
-    if best then
-        build.mainSocketGroup=best
-        build.buildFlag=true
-        return true
-    end
-end
-
 -- For code import only. Ordinary local opens must respect a manually
 -- selected main skill, even when the build has a saved Squire plan.
 function M.finish(build)
+    if not enabled() then return end
     local plan=Plan.load(build)
-    if not plan or not enabled() then return end
+    if not plan then
+        -- A tree-granted group can be reordered on import and leave the
+        -- default shield skill selected. Only replace this fallback when
+        -- the Squire has an enabled attack. Never create a loadout here.
+        local selected=build.skillsTab.socketGroupList[build.mainSocketGroup]
+        if selected and selected.source=="Default Attack" and Live.focus(build,true) then
+            build.calcsTab:BuildOutput()
+        end
+        return
+    end
     if not plan.gearSource and M.canKeep(build) then
         plan.gearSource="import"
         Plan.save(build,plan)
     end
-    if not focus(build) then return end
+    if not Live.focus(build) then return end
     build.calcsTab:BuildOutput()
     if plan.fresh then
         local owner=Owner.read(build)
@@ -99,7 +83,7 @@ function M.restore(build)
     local flag=build.modFlag
     Plan.save(build,plan)
     build.modFlag=flag
-    focus(build)
+    Live.focus(build)
 end
 
 -- Parsing in a detached ItemsTab is essential. The native importer overwrites
